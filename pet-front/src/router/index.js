@@ -80,6 +80,18 @@ const routes = [
         }
       },
 
+      // ===== 宠物健康助手（替换原 AI 咨询）=====
+      {
+        path: 'assistant',
+        component: () => import('../views/PetAssistant.vue'),
+        meta: {
+          title: '宠物健康助手',
+          menu: true,
+          icon: 'fa-solid fa-brain',
+          roles: ['owner'],
+        }
+      },
+
       // ===== AI 咨询（admin 不可见）=====
       {
         path: 'ai',
@@ -119,6 +131,16 @@ const routes = [
           title: '账号管理',
           menu: true,
           icon: 'fa-solid fa-users-gear',
+          roles: ['admin']
+        }
+      },
+      {
+        path: 'logs',
+        component: () => import('../views/OperationLog.vue'),
+        meta: {
+          title: '操作日志',
+          menu: true,
+          icon: 'fa-solid fa-history',
           roles: ['admin']
         }
       }

@@ -11,7 +11,7 @@ from fastapi.staticfiles import StaticFiles
 from app import models  # noqa: F401  建表前先把模型都加载进来
 from app.config import CORS_ORIGINS
 from app.database import Base, engine
-from app.api import auth, pet, vaccine, medical, reminder, ai_service, dashboard, notice
+from app.api import auth, pet, vaccine, medical, reminder, ai_service, dashboard, notice, consultation_api, logs_api
 from app.services.task_scheduler import start_scheduler
 
 logging.basicConfig(
@@ -68,6 +68,8 @@ app.include_router(reminder.router)
 app.include_router(ai_service.router)
 app.include_router(dashboard.router)
 app.include_router(notice.router)
+app.include_router(consultation_api.router)
+app.include_router(logs_api.router)
 
 
 # 打包部署时，前端 build 出来的 dist 放到 frontend_dist 目录，

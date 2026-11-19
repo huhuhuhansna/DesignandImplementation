@@ -17,6 +17,7 @@ class Pet(Base):
     photo = Column(String(255))  # 存 /static/photos/xxx.jpg 这种相对路径
     owner_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)  # 所属主人
     doctor_id = Column(Integer, ForeignKey("sys_user.id"))  # 接诊医生，可能还没分配
+    doctor_assigned_time = Column(DateTime)  # 接诊医生分配时间
     remark = Column(String(500))
     create_time = Column(DateTime, server_default=func.now())
 

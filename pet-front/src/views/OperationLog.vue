@@ -1,0 +1,240 @@
+<template>
+  <div class="operation-log-page">
+    <el-card>
+      <template #header>
+        <div class="page-header">
+          <i class="fas fa-history"></i>
+          <span>操作日志</span>
+        </div>
+      </template>
+
+      <!-- 筛选器 -->
+      <el-form :model="filters" layout="inline" class="filters">
+        <el-form-item label="操作类型">
+          <el-select v-model="filters.action" clearable placeholder="全部">
+            <el-option label="授权生成" value="auth_generate" />
+            <el-option label="授权使用" value="auth_use" />
+            <el-option label="病历创建" value="medical_create" />
+            <el-option label="疫苗记录" value="vaccine_create" />
+            <el-option label="提醒生成" value="reminder_generate" />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item label="宠物">
+          <el-select v-model="filters.pet_id" clearable placeholder="全部">
+            <el-option
+              v-for="pet in petOptions"
+              :key="pet.id"
+              :label="pet.name"
+              :value="pet.id"
+            />
+          </el-select>
+        </el-form-item>
+
+        <el-form-item>
+          <el-button type="primary" @click="fetchLogs">查询</el-button>
+          <el-button @click="resetFilters">重置</el-button>
+        </el-form-item>
+      </el-form>
+
+      <!-- 日志表格 -->
+      <el-table :data="logs" stripe v-loading="loading">
+        <el-table-column prop="create_time" label="时间" width="180" />
+        <el-table-column prop="action" label="操作" width="120">
+          <template #default="{ row }">
+            <el-tag :type="getActionType(row.action)">{{ row.action }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="resource_type" label="资源类型" width="120" />
+        <el-table-column prop="pet_id" label="宠物ID" width="80" />
+        <el-table-column prop="status" label="状态" width="80">
+          <template #default="{ row }">
+            <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
+              {{ row.status === 'success' ? '成功' : '失败' }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column prop="reason" label="备注" />
+        <el-table-column label="详情" width="120">
+          <template #default="{ row }">
+            <el-button link type="primary" @click="showDetails(row)">查看</el-button>
+          </template>
+        </el-table-column>
+      </el-table>
+
+      <!-- 分页 -->
+      <el-pagination
+        v-model:current-page="page"
+        v-model:page-size="pageSize"
+        :page-sizes="[10, 20, 50]"
+        :total="total"
+        layout="total, sizes, prev, pager, next"
+        @change="fetchLogs"
+      />
+    </el-card>
+
+    <!-- 详情对话框 -->
+    <el-dialog v-model="detailsVisible" title="操作详情" width="600px">
+      <div v-if="selectedLog">
+        <el-form label-width="120px">
+          <el-form-item label="操作时间">
+            {{ selectedLog.create_time }}
+          </el-form-item>
+          <el-form-item label="操作类型">
+            {{ selectedLog.action }}
+          </el-form-item>
+          <el-form-item label="资源类型">
+            {{ selectedLog.resource_type }}
+          </el-form-item>
+          <el-form-item label="状态">
+            <el-tag :type="selectedLog.status === 'success' ? 'success' : 'danger'">
+              {{ selectedLog.status === 'success' ? '成功' : '失败' }}
+            </el-tag>
+          </el-form-item>
+          <el-form-item label="详情" v-if="selectedLog.details">
+            <el-tree
+              :data="formatDetails(selectedLog.details)"
+              :props="{ children: 'children', label: 'label' }"
+              node-key="id"
+              default-expand-all
+            />
+          </el-form-item>
+          <el-form-item label="失败原因" v-if="selectedLog.reason">
+            {{ selectedLog.reason }}
+          </el-form-item>
+        </el-form>
+      </div>
+    </el-dialog>
+  </div>
+</template>
+
+<script setup lang="ts">
+import { ref, onMounted } from 'vue'
+
+interface OperationLog {
+  id: number
+  create_time: string
+  action: string
+  resource_type: string
+  pet_id?: number
+  status: string
+  reason?: string
+  details?: string
+}
+
+const logs = ref<OperationLog[]>([])
+const loading = ref(false)
+const page = ref(1)
+const pageSize = ref(20)
+const total = ref(0)
+
+const filters = ref({
+  action: '',
+  pet_id: '',
+})
+
+const petOptions = ref<Array<{ id: number; name: string }>>([])
+const selectedLog = ref<OperationLog | null>(null)
+const detailsVisible = ref(false)
+
+// 获取日志
+const fetchLogs = async () => {
+  loading.value = true
+  try {
+    const params = new URLSearchParams({
+      page: page.value.toString(),
+      page_size: pageSize.value.toString(),
+    })
+    if (filters.value.action) params.append('action', filters.value.action)
+    if (filters.value.pet_id) params.append('pet_id', filters.value.pet_id.toString())
+
+    const res = await fetch(`/api/logs/operations?${params}`)
+    const data = await res.json()
+    logs.value = data
+  } catch (e) {
+    console.error('加载日志失败', e)
+  } finally {
+    loading.value = false
+  }
+}
+
+// 获取宠物列表
+const loadPets = async () => {
+  try {
+    const res = await fetch('/api/pet/list')
+    const data = await res.json()
+    petOptions.value = data
+  } catch (e) {
+    console.error('加载宠物失败', e)
+  }
+}
+
+// 操作类型颜色
+const getActionType = (action: string) => {
+  const typeMap: Record<string, string> = {
+    auth_generate: 'warning',
+    auth_use: 'success',
+    medical_create: 'info',
+    vaccine_create: 'info',
+    reminder_generate: 'info',
+  }
+  return typeMap[action] || 'info'
+}
+
+// 显示详情
+const showDetails = (log: OperationLog) => {
+  selectedLog.value = log
+  detailsVisible.value = true
+}
+
+// 格式化详情
+const formatDetails = (details: string) => {
+  try {
+    const obj = typeof details === 'string' ? JSON.parse(details) : details
+    return Object.entries(obj).map(([key, value], index) => ({
+      id: index,
+      label: `${key}: ${JSON.stringify(value)}`,
+    }))
+  } catch {
+    return [{ id: 0, label: details }]
+  }
+}
+
+// 重置筛选
+const resetFilters = () => {
+  filters.value = { action: '', pet_id: '' }
+  page.value = 1
+  fetchLogs()
+}
+
+onMounted(() => {
+  loadPets()
+  fetchLogs()
+})
+</script>
+
+<style scoped lang="css">
+.operation-log-page {
+  padding: 1rem;
+}
+
+.page-header {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  font-size: 18px;
+  font-weight: 600;
+}
+
+.page-header i {
+  color: #409eff;
+}
+
+.filters {
+  margin-bottom: 1rem;
+}
+
+:deep(.el-table) {
+  margin-bottom: 1rem;
+}
+</style>

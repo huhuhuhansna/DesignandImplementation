@@ -11,6 +11,7 @@ from app.models.vaccine_record import VaccineRecord
 from app.rbac.permission import check_pet
 from app.schemas.vaccine import VaccineIn, VaccineOut
 from app.utils.security import get_current_user
+from app.services.consultation_service import OperationService
 
 router = APIRouter(prefix="/api/vaccine", tags=["疫苗记录"])
 
@@ -66,6 +67,23 @@ def add_record(data: VaccineIn, db: Session = Depends(get_db), user: User = Depe
     db.flush()  # 拿到 rec.id 才能给提醒挂 source_id
     _sync_reminder(db, rec, pet)
     db.commit()
+
+    # 记录操作日志
+    OperationService.log(
+        db=db,
+        user_id=user.id,
+        action="vaccine_create",
+        resource_type="vaccine_record",
+        resource_id=rec.id,
+        pet_id=data.pet_id,
+        details={
+            "vaccine_name": data.vaccine_name,
+            "vaccinate_date": data.vaccinate_date.isoformat() if hasattr(data.vaccinate_date, 'isoformat') else str(data.vaccinate_date),
+            "next_date": data.next_date.isoformat() if data.next_date and hasattr(data.next_date, 'isoformat') else str(data.next_date),
+            "source": "doctor" if user.role == "doctor" else "owner",
+        },
+    )
+
     return {"msg": "登记成功", "id": rec.id}
 
 
@@ -89,6 +107,21 @@ def update_record(
             setattr(rec, k, v)
     _sync_reminder(db, rec, pet)
     db.commit()
+
+    # 记录操作日志
+    OperationService.log(
+        db=db,
+        user_id=user.id,
+        action="vaccine_update",
+        resource_type="vaccine_record",
+        resource_id=rec_id,
+        pet_id=rec.pet_id,
+        details={
+            "vaccine_name": data.vaccine_name,
+            "next_date": data.next_date.isoformat() if data.next_date and hasattr(data.next_date, 'isoformat') else str(data.next_date),
+        },
+    )
+
     return {"msg": "修改成功"}
 
 
@@ -101,6 +134,17 @@ def delete_record(rec_id: int, db: Session = Depends(get_db), user: User = Depen
     check_pet(user, pet)
     if user.role == "owner" and pet.owner_id != user.id:
         raise HTTPException(status_code=403, detail="无权删除")
+
+    # 记录操作日志
+    OperationService.log(
+        db=db,
+        user_id=user.id,
+        action="vaccine_delete",
+        resource_type="vaccine_record",
+        resource_id=rec_id,
+        pet_id=rec.pet_id,
+        details={"vaccine_name": rec.vaccine_name},
+    )
 
     # 记录没了，提示这条记录的提醒也一起删
     db.query(Reminder).filter(Reminder.source_id == rec.id).delete(synchronize_session=False)
