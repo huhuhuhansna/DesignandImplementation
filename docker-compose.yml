@@ -1,0 +1,78 @@
+services:
+  mysql:
+    image: mysql:8.0
+    container_name: pet-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_ROOT_PASSWORD: "123456"
+      MYSQL_DATABASE: pet_health_system
+      TZ: Asia/Shanghai
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+    volumes:
+      - mysql_data:/var/lib/mysql
+      # 第一次启动时自动执行，建表 + 初始账号
+      - ./pet_health_system/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    ports:
+      - "3306:3306"
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "127.0.0.1", "-uroot", "-p123456"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  ollama:
+    image: ollama/ollama:latest
+    container_name: pet-ollama
+    restart: unless-stopped
+    volumes:
+      - ollama_models:/root/.ollama
+    ports:
+      - "11434:11434"
+    healthcheck:
+      # ollama list 会去连本地 11434，连上说明服务起来了
+      test: ["CMD", "ollama", "list"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  # 只负责拉一次模型，拉完就退出
+  ollama-pull:
+    image: ollama/ollama:latest
+    container_name: pet-ollama-pull
+    depends_on:
+      ollama:
+        condition: service_healthy
+    environment:
+      OLLAMA_HOST: "http://ollama:11434"
+    entrypoint: ["ollama", "pull", "qwen:1.8b"]
+    restart: "no"
+
+  app:
+    build: .
+    container_name: pet-app
+    restart: unless-stopped
+    depends_on:
+      mysql:
+        condition: service_healthy
+      ollama-pull:
+        condition: service_completed_successfully
+    environment:
+      DB_HOST: mysql
+      DB_PORT: "3306"
+      DB_USER: root
+      DB_PASSWORD: "123456"
+      DB_NAME: pet_health_system
+      OLLAMA_URL: "http://ollama:11434/api/generate"
+      OLLAMA_MODEL: "qwen:1.8b"
+      TZ: Asia/Shanghai
+    volumes:
+      # 上传的宠物照片挂出来，重建容器不丢
+      - ./pet_health_system/static:/app/static
+    ports:
+      - "8000:8000"
+
+volumes:
+  mysql_data:
+  ollama_models:

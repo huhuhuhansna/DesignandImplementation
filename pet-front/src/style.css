@@ -1,0 +1,192 @@
+@import "tailwindcss";
+
+/* ========== 主题配色（CSS 变量，方便暗黑模式切换） ========== */
+@theme {
+  --color-primary: #f2994a;
+  --color-primary-light: #fde2c8;
+  --color-primary-dark: #d97e2e;
+  --color-secondary: #56cc9d;
+  --color-secondary-light: #d4f3e4;
+  --color-secondary-dark: #3da87d;
+
+  --color-bg: #faf8f5;
+  --color-bg-elevated: #ffffff;
+  --color-bg-card: #ffffff;
+  --color-bg-sidebar: #fff6ec;
+
+  --color-text: #2d2a26;
+  --color-text-secondary: #6b6660;
+  --color-text-muted: #a8a39d;
+  --color-text-inverse: #ffffff;
+
+  --color-border: #eee7dd;
+  --color-border-light: #f5f1ea;
+
+  --color-success: #56cc9d;
+  --color-warning: #f2994a;
+  --color-danger: #eb5757;
+  --color-info: #56cc9d;
+}
+
+/* 暗黑模式：通过 body.dark 切换 */
+.dark {
+  --color-bg: #1a1814;
+  --color-bg-elevated: #24211b;
+  --color-bg-card: #2a2722;
+  --color-bg-sidebar: #24211b;
+
+  --color-text: #f5f1ea;
+  --color-text-secondary: #b5b0a8;
+  --color-text-muted: #7a756d;
+
+  --color-border: #3a362f;
+  --color-border-light: #322f29;
+}
+
+/* ========== 全局基础样式 ========== */
+html, body, #app {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+}
+
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei',
+    'Helvetica Neue', Arial, sans-serif;
+  background-color: var(--color-bg);
+  color: var(--color-text);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* 滚动条美化 */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: var(--color-border);
+  border-radius: 3px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: var(--color-text-muted);
+}
+
+/* ========== Element Plus 主题覆盖 ========== */
+.el-button--primary {
+  --el-button-bg-color: var(--color-primary);
+  --el-button-border-color: var(--color-primary);
+  --el-button-hover-bg-color: var(--color-primary-dark);
+  --el-button-hover-border-color: var(--color-primary-dark);
+  --el-button-active-bg-color: var(--color-primary-dark);
+  --el-button-active-border-color: var(--color-primary-dark);
+}
+
+.el-button--success {
+  --el-button-bg-color: var(--color-secondary);
+  --el-button-border-color: var(--color-secondary);
+  --el-button-hover-bg-color: var(--color-secondary-dark);
+  --el-button-hover-border-color: var(--color-secondary-dark);
+}
+
+.el-menu-item.is-active {
+  background-color: var(--color-primary) !important;
+  color: var(--color-text-inverse) !important;
+}
+
+/* Element Plus 卡片背景适配暗黑模式 */
+.dark .el-card,
+.dark .el-dialog,
+.dark .el-drawer {
+  background-color: var(--color-bg-card);
+  border-color: var(--color-border);
+}
+.dark .el-card__header,
+.dark .el-dialog__header {
+  border-color: var(--color-border);
+  color: var(--color-text);
+}
+.dark .el-table {
+  background-color: var(--color-bg-card);
+  --el-table-bg-color: var(--color-bg-card);
+  --el-table-tr-bg-color: var(--color-bg-card);
+  --el-table-header-bg-color: var(--color-bg-elevated);
+  --el-table-border-color: var(--color-border);
+  --el-table-text-color: var(--color-text);
+  --el-table-header-text-color: var(--color-text-secondary);
+}
+.dark .el-descriptions {
+  --el-descriptions-table-border: var(--color-border);
+}
+.dark .el-descriptions__label,
+.dark .el-descriptions__content {
+  background-color: var(--color-bg-card);
+  color: var(--color-text);
+}
+.dark .el-input__wrapper,
+.dark .el-textarea__inner,
+.dark .el-select__wrapper {
+  background-color: var(--color-bg-elevated);
+  box-shadow: 0 0 0 1px var(--color-border) inset;
+}
+
+/* ========== 页面过渡动画 ========== */
+.fade-enter-active,
+.fade-leave-active {
+  transition: opacity 0.25s ease, transform 0.25s ease;
+}
+.fade-enter-from {
+  opacity: 0;
+  transform: translateY(8px);
+}
+.fade-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+/* ========== 响应式通用工具类 ========== */
+@media (max-width: 768px) {
+  .el-dialog {
+    width: 95% !important;
+    margin: 10px auto !important;
+  }
+  .el-col-6,
+  .el-col-12 {
+    max-width: 100% !important;
+    flex: 0 0 100% !important;
+  }
+}
+
+/* ========== 角色专属配色（三端差异化视觉） ========== */
+/* Owner 默认：暖橘主色 #f2994a（已在 :root 定义） */
+
+/* Doctor：浅青主色 */
+.role-doctor {
+  --color-primary: #56cc9d;
+  --color-primary-light: #d4f3e4;
+  --color-primary-dark: #3da87d;
+  --color-secondary: #4da6ff;
+  --color-secondary-light: #e0f0ff;
+  --color-secondary-dark: #2b86de;
+  --el-button-bg-color: var(--color-primary);
+  --el-button-border-color: var(--color-primary);
+  --el-button-hover-bg-color: var(--color-primary-dark);
+  --el-button-hover-border-color: var(--color-primary-dark);
+}
+
+/* Admin：蓝灰主色 */
+.role-admin {
+  --color-primary: #667eea;
+  --color-primary-light: #e0e5ff;
+  --color-primary-dark: #5568d3;
+  --color-secondary: #78909c;
+  --color-secondary-light: #eceff1;
+  --color-secondary-dark: #546e7a;
+  --el-button-bg-color: var(--color-primary);
+  --el-button-border-color: var(--color-primary);
+  --el-button-hover-bg-color: var(--color-primary-dark);
+  --el-button-hover-border-color: var(--color-primary-dark);
+}

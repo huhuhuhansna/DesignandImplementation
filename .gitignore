@@ -1,0 +1,46 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+env/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 数据库和运行时产物
+*.db
+*.sqlite3
+_smoke.db
+*.log
+
+# 后端上传的图片
+pet_health_system/static/photos/*
+!pet_health_system/static/photos/.gitkeep
+
+# 前端
+node_modules/
+pet-front/dist/
+pet-front/.vite/
+pet-front/node_modules/
+
+# 打包后的前端产物（由 npm run build 生成，不入库）
+pet_health_system/frontend_dist/
+
+# 环境变量，含数据库密码
+.env
+*.env
+!.env.production
+
+# 便携版依赖（体积大，单独拷贝）
+deploy/portable/mysql/
+deploy/portable/ollama/
+deploy/portable/python/
+
+# 编辑器
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db

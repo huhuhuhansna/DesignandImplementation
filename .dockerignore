@@ -1,0 +1,13 @@
+.git
+venv
+**/venv
+node_modules
+**/node_modules
+pet-front/dist
+pet_health_system/frontend_dist
+__pycache__
+**/__pycache__
+*.pyc
+.env
+**/.env
+deploy
