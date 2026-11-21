@@ -9,7 +9,7 @@ class User(Base):
 
     id = Column(Integer, primary_key=True, autoincrement=True)
     username = Column(String(50), unique=True, nullable=False)
-    password = Column(String(64), nullable=False)  # 存 sha256，不存明文
+    password = Column(String(255), nullable=False)  # 存带盐 PBKDF2，兼容旧版 SHA-256
     real_name = Column(String(50))
     phone = Column(String(20))
     role = Column(String(20), nullable=False, default="owner")  # owner / doctor / admin

@@ -1,35 +1,40 @@
 <template>
-  <div class="pet-assistant-page">
-    <el-card>
-      <template #header>
-        <div class="page-header">
-          <i class="fas fa-brain"></i>
-          <span>宠物健康助手</span>
-        </div>
-      </template>
-      <PetHealthAssistant />
-    </el-card>
-  </div>
+  <section class="assistant-entry" aria-labelledby="assistant-title">
+    <span class="assistant-mark"><i class="fa-solid fa-paw" aria-hidden="true" /></span>
+    <h1 id="assistant-title">宠物小助手</h1>
+    <p>问问它最近的体重、接种时间，或今天有哪些照护安排。</p>
+    <button class="assistant-cta" type="button" @click="openCompanion">打开对话</button>
+    <router-link to="/pets">到我的宠物上传照片或装扮 3D 桌宠</router-link>
+  </section>
 </template>
 
-<script setup lang="ts">
-import PetHealthAssistant from '@/components/PetHealthAssistant.vue'
+<script setup>
+function openCompanion() {
+  window.dispatchEvent(new Event('pet-companion:open'))
+}
 </script>
 
-<style scoped lang="css">
-.pet-assistant-page {
-  padding: 1rem;
+<style scoped>
+.assistant-entry {
+  display: grid;
+  justify-items: start;
+  gap: 14px;
+  padding: 24px;
+  border-radius: 24px;
+  background: var(--color-bg-elevated);
+  border: 1px solid var(--color-border);
 }
-
-.page-header {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 18px;
-  font-weight: 600;
+.assistant-mark {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 15px;
+  color: #385a48;
+  background: var(--color-secondary-light);
 }
-
-.page-header i {
-  color: #409eff;
-}
+h1 { font-size: 24px; font-weight: 720; }
+p { color: var(--color-text-secondary); }
+.assistant-cta { min-height: 44px; padding-inline: 18px; color: white; background: #35574a; border-radius: 999px; }
+a { font-size: 14px; text-decoration: underline; color: var(--color-text-secondary); }
 </style>

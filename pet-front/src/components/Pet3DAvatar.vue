@@ -1,512 +1,445 @@
 <template>
-  <div class="pet-3d-avatar-container" ref="containerRef">
-    <!-- 3D Canvas -->
-    <div class="canvas-wrapper" v-if="webglSupported">
-      <canvas ref="canvasRef"></canvas>
-      <!-- 交互提示 -->
-      <div class="interact-hint">拖拽旋转 | 滚轮缩放</div>
+  <component :is="compact ? 'span' : 'div'" class="pet-avatar" :class="{ compact }">
+    <span ref="stage" class="pet-stage">
+      <canvas
+        v-show="state === 'ready'"
+        ref="canvas"
+        :aria-hidden="compact ? 'true' : undefined"
+        :aria-label="compact ? undefined : `${petName}的 3D 形象，可拖动旋转`"
+        :tabindex="compact ? -1 : 0"
+        @pointerdown="startDrag"
+        @pointermove="moveDrag"
+        @pointerup="endDrag"
+        @pointercancel="endDrag"
+        @lostpointercapture="endDrag"
+        @keydown="rotateWithKeyboard"
+        @wheel="zoom"
+        @webglcontextlost="loseContext"
+        @webglcontextrestored="restoreContext"
+      />
+      <span v-if="state !== 'ready'" class="stage-fallback" :aria-hidden="compact ? 'true' : undefined">
+        <img v-if="portraitUrl && brokenPortrait !== portraitUrl" :src="portraitUrl" :alt="compact ? '' : petName" @error="brokenPortrait = portraitUrl" />
+        <span v-else aria-hidden="true">{{ emoji }}</span>
+      </span>
+      <span v-if="!compact && state === 'ready'" class="stage-help">拖动看看它</span>
+    </span>
+
+    <p v-if="!compact && state === 'fallback'" class="avatar-note">当前设备无法显示 3D，已切换为照片或物种头像。</p>
+    <div v-if="!compact && !editable && state === 'ready'" class="pose-actions">
+      <el-button round size="small" @click="playAnimation('greet')">打招呼</el-button>
+      <el-button round size="small" @click="playAnimation('tilt')">歪个头</el-button>
     </div>
 
-    <!-- WebGL 不支持降级 -->
-    <div class="fallback-avatar" v-else>
-      <div class="photo-fallback" v-if="config?.photo_path">
-        <img :src="config.photo_path" :alt="petName" />
-      </div>
-      <div class="text-fallback" v-else>
-        <i :class="petSpecies === '猫' ? 'fas fa-cat' : 'fas fa-dog'"></i>
-        <p>{{ petName }}</p>
-      </div>
+    <div v-if="editable && petId" class="avatar-settings">
+      <p class="avatar-note">照片会自动裁剪贴到 3D 模板的脸部。正脸、居中的照片效果更自然。</p>
+      <el-form label-position="top" :disabled="configLoading || saving" @submit.prevent="saveConfig">
+        <div class="avatar-fields">
+          <el-form-item label="形象">
+            <el-select v-model="form.template" :teleported="false">
+              <el-option label="猫" value="cat" />
+              <el-option label="狗" value="dog" />
+              <el-option label="兔" value="rabbit" />
+              <el-option label="通用" value="default" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="耳朵">
+            <el-select v-model="form.ear_style" :teleported="false">
+              <el-option label="随模板" value="default" />
+              <el-option label="长耳" value="long" />
+              <el-option label="短耳" value="short" />
+              <el-option label="垂耳" value="floppy" />
+            </el-select>
+          </el-form-item>
+          <el-form-item label="毛色（留空随照片）"><el-color-picker v-model="furChoice" /></el-form-item>
+          <el-form-item label="项圈颜色"><el-color-picker v-model="collarChoice" /></el-form-item>
+        </div>
+        <el-button type="primary" round native-type="submit" :loading="saving" :disabled="configLoading">保存桌宠形象</el-button>
+      </el-form>
     </div>
-
-    <!-- 配置面板 -->
-    <div class="config-panel" v-if="editable">
-      <el-card>
-        <template #header>
-          <div class="card-header">
-            <span>头像配置</span>
-            <el-button type="primary" size="small" @click="saveConfig">保存</el-button>
-          </div>
-        </template>
-
-        <!-- 模板选择 -->
-        <el-form-item label="模板">
-          <el-radio-group v-model="formData.template">
-            <el-radio label="cat">猫</el-radio>
-            <el-radio label="dog">狗</el-radio>
-            <el-radio label="default">通用</el-radio>
-          </el-radio-group>
-        </el-form-item>
-
-        <!-- 毛色选择 -->
-        <el-form-item label="毛色">
-          <el-color-picker v-model="formData.fur_color" show-alpha />
-        </el-form-item>
-
-        <!-- 耳朵样式 -->
-        <el-form-item label="耳朵">
-          <el-select v-model="formData.ear_style">
-            <el-option label="默认" value="default" />
-            <el-option label="长耳" value="long" />
-            <el-option label="短耳" value="short" />
-            <el-option label="垂耳" value="floppy" />
-          </el-select>
-        </el-form-item>
-
-        <!-- 项圈颜色 -->
-        <el-form-item label="项圈">
-          <el-color-picker v-model="formData.collar_color" />
-        </el-form-item>
-
-        <!-- 照片上传 -->
-        <el-form-item label="照片">
-          <el-upload
-            action="/api/upload/photo"
-            :on-success="onPhotoUpload"
-            :show-file-list="false"
-          >
-            <el-button type="primary" size="small">选择照片</el-button>
-          </el-upload>
-          <div class="photo-preview" v-if="formData.photo_path">
-            <img :src="formData.photo_path" />
-          </div>
-        </el-form-item>
-      </el-card>
-    </div>
-
-    <!-- 动画控制 -->
-    <div class="animation-controls" v-if="webglSupported && !editable">
-      <el-button-group>
-        <el-button @click="playAnimation('greet')">打招呼</el-button>
-        <el-button @click="playAnimation('tilt')">歪头</el-button>
-        <el-button @click="playAnimation('alert')">提醒</el-button>
-      </el-button-group>
-    </div>
-  </div>
+  </component>
 </template>
 
-<script setup lang="ts">
-import { ref, onMounted, watch } from 'vue'
+<script setup>
+import { computed, onMounted, onBeforeUnmount, reactive, ref, watch } from 'vue'
+import { ElMessage } from 'element-plus'
 import * as THREE from 'three'
+import request, { API_BASE } from '../api/request'
+import { applyPortrait, buildPet, disposePet, templateFor } from './petAvatarScene'
 
-interface AvatarConfig {
-  template: string
-  photo_path?: string
-  fur_color: string
-  ear_style: string
-  collar_color: string
-}
-
-interface Props {
-  petId: number
-  petName: string
-  petSpecies: string
-  editable?: boolean
-  autoPlay?: boolean
-}
-
-const props = withDefaults(defineProps<Props>(), {
-  editable: false,
-  autoPlay: true,
+const props = defineProps({
+  petId: { type: Number, default: null },
+  petName: { type: String, default: '小伙伴' },
+  petSpecies: { type: String, default: '' },
+  petPhoto: { type: String, default: null },
+  compact: Boolean,
+  editable: Boolean,
+  autoPlay: { type: Boolean, default: true }
+})
+const emit = defineEmits(['configSaved'])
+const stage = ref(null)
+const canvas = ref(null)
+const state = ref('loading')
+const configLoading = ref(false)
+const saving = ref(false)
+const brokenPortrait = ref('')
+const remotePhoto = ref(null)
+const changedPhoto = ref(null)
+const form = reactive(defaults())
+const emoji = computed(() => ({ 猫: '🐱', 狗: '🐶', 兔: '🐰', 鸟: '🐦', 仓鼠: '🐹', 龟: '🐢' })[props.petSpecies] || '🐾')
+const colorPattern = /^#[0-9a-f]{6}$/i
+const portraitUrl = computed(() => {
+  const path = changedPhoto.value || props.petPhoto || remotePhoto.value
+  return typeof path === 'string' && /^\/static\/photos\/[\w.-]+$/i.test(path) ? API_BASE + path : ''
+})
+const furChoice = computed({
+  get: () => form.fur_color === 'default' ? null : form.fur_color,
+  set: color => { form.fur_color = color || 'default' }
+})
+const collarChoice = computed({
+  get: () => form.collar_color === 'default' ? null : form.collar_color,
+  set: color => { form.collar_color = color || 'default' }
 })
 
-const emit = defineEmits(['configSaved']())
+const avatarEvent = 'pet-avatar-changed'
+let mounted = false
+let settingsRequest = 0
+let scene, camera, renderer, pet, resizeObserver, intersectionObserver, reducedMotionQuery
+let animationFrame = 0
+let lastRender = 0
+let visible = true
+let yaw = -0.14
+let pitch = 0
+let cameraZoom = 1
+let drag = null
+let gesture = null
+let portraitLoading = null
 
-// 状态
-const config = ref<AvatarConfig | null>(null)
-const formData = ref<AvatarConfig>({
-  template: 'cat',
-  fur_color: '#FF9800',
-  ear_style: 'default',
-  collar_color: '#FF69B4',
-})
+function defaults() {
+  return { template: templateFor(props.petSpecies), fur_color: 'default', ear_style: 'default', collar_color: 'default' }
+}
 
-const containerRef = ref<HTMLElement>()
-const canvasRef = ref<HTMLCanvasElement>()
-const webglSupported = ref(true)
+function updateForm(response) {
+  const fallback = defaults()
+  Object.assign(form, {
+    template: response.id && ['cat', 'dog', 'rabbit', 'default'].includes(response.template) ? response.template : fallback.template,
+    fur_color: colorPattern.test(response.fur_color) ? response.fur_color : fallback.fur_color,
+    ear_style: ['default', 'long', 'short', 'floppy'].includes(response.ear_style) ? response.ear_style : fallback.ear_style,
+    collar_color: colorPattern.test(response.collar_color) ? response.collar_color : fallback.collar_color
+  })
+  remotePhoto.value = response.photo_path || null
+}
 
-// Three.js 对象
-let scene: THREE.Scene
-let camera: THREE.PerspectiveCamera
-let renderer: THREE.WebGLRenderer
-let petMesh: THREE.Group
-let animationId: number
-
-// 初始化 Three.js
-const initThreeJS = () => {
-  if (!canvasRef.value || !containerRef.value) return
-
-  // 检查 WebGL 支持
-  const canvas = canvasRef.value
-  const gl = canvas.getContext('webgl') || canvas.getContext('webgl2')
-  if (!gl) {
-    webglSupported.value = false
+async function loadConfig() {
+  const version = ++settingsRequest
+  if (!props.petId) {
+    configLoading.value = false
     return
   }
-
-  // 场景设置
-  scene = new THREE.Scene()
-  scene.background = new THREE.Color(0xf5f5f5)
-
-  // 相机
-  const width = containerRef.value.clientWidth
-  const height = containerRef.value.clientHeight
-  camera = new THREE.PerspectiveCamera(75, width / height, 0.1, 1000)
-  camera.position.z = 5
-
-  // 渲染器
-  renderer = new THREE.WebGLRenderer({ canvas, antialias: true })
-  renderer.setSize(width, height)
-  renderer.setPixelRatio(window.devicePixelRatio)
-
-  // 灯光
-  const light1 = new THREE.DirectionalLight(0xffffff, 0.8)
-  light1.position.set(5, 5, 5)
-  scene.add(light1)
-
-  const light2 = new THREE.AmbientLight(0xffffff, 0.4)
-  scene.add(light2)
-
-  // 创建宠物模型
-  createPetMesh()
-
-  // 鼠标交互
-  setupMouseControls()
-
-  // 动画循环
-  animate()
+  configLoading.value = true
+  try {
+    const response = await request.get(`/api/consultation/avatar/${props.petId}`, { timeout: 6000, silentError: true })
+    if (version === settingsRequest) updateForm(response)
+  } catch {
+    // The locally available photo and species template remain usable.
+  } finally {
+    if (version === settingsRequest) configLoading.value = false
+  }
 }
 
-// 创建宠物 3D 模型
-const createPetMesh = () => {
-  petMesh = new THREE.Group()
+async function saveConfig() {
+  if (saving.value || !props.petId) return
+  const petId = props.petId
+  saving.value = true
+  try {
+    const result = await request.post(`/api/consultation/avatar/${petId}`, { ...form })
+    if (petId === props.petId) updateForm(result)
+    emit('configSaved', result)
+    window.dispatchEvent(new CustomEvent(avatarEvent, { detail: { petId, config: result } }))
+    ElMessage.success('桌宠形象已保存')
+  } catch {
+    // The request interceptor displays failures and the form stays editable.
+  } finally {
+    saving.value = false
+  }
+}
 
-  const template = formData.value.template
-  const furColor = new THREE.Color(formData.value.fur_color)
-
-  if (template === 'cat') {
-    createCat(furColor)
-  } else if (template === 'dog') {
-    createDog(furColor)
+function syncAvatar(event) {
+  const { detail } = event
+  if (detail?.petId !== props.petId) return
+  if (detail.config) {
+    settingsRequest += 1
+    configLoading.value = false
+    updateForm(detail.config)
+  } else if (detail.photo) {
+    changedPhoto.value = detail.photo
   } else {
-    createDefault(furColor)
-  }
-
-  scene.add(petMesh)
-}
-
-// 猫模型
-const createCat = (color: THREE.Color) => {
-  // 身体
-  const bodyGeometry = new THREE.SphereGeometry(1, 32, 32)
-  const bodyMaterial = new THREE.MeshPhongMaterial({ color })
-  const body = new THREE.Mesh(bodyGeometry, bodyMaterial)
-  body.scale.set(1, 1.3, 0.8)
-  petMesh.add(body)
-
-  // 头部
-  const headGeometry = new THREE.SphereGeometry(0.6, 32, 32)
-  const head = new THREE.Mesh(headGeometry, bodyMaterial)
-  head.position.y = 1.5
-  petMesh.add(head)
-
-  // 耳朵
-  const earGeometry = new THREE.ConeGeometry(0.25, 0.8, 8)
-  const leftEar = new THREE.Mesh(earGeometry, bodyMaterial)
-  leftEar.position.set(-0.3, 2.2, 0)
-  leftEar.rotation.z = 0.3
-
-  const rightEar = new THREE.Mesh(earGeometry, bodyMaterial)
-  rightEar.position.set(0.3, 2.2, 0)
-  rightEar.rotation.z = -0.3
-
-  petMesh.add(leftEar, rightEar)
-
-  // 项圈
-  const collarColor = new THREE.Color(formData.value.collar_color)
-  const collarGeometry = new THREE.TorusGeometry(0.65, 0.1, 8, 32)
-  const collarMaterial = new THREE.MeshPhongMaterial({ color: collarColor })
-  const collar = new THREE.Mesh(collarGeometry, collarMaterial)
-  collar.position.y = 1.1
-  collar.rotation.x = Math.PI / 2.5
-  petMesh.add(collar)
-
-  // 照片贴图（胸前徽章）
-  if (formData.value.photo_path) {
-    addPhotoBadge(head, formData.value.photo_path)
+    loadConfig()
   }
 }
 
-// 狗模型
-const createDog = (color: THREE.Color) => {
-  // 身体（长条形）
-  const bodyGeometry = new THREE.CylinderGeometry(0.6, 0.5, 2, 8)
-  const bodyMaterial = new THREE.MeshPhongMaterial({ color })
-  const body = new THREE.Mesh(bodyGeometry, bodyMaterial)
-  body.rotation.z = Math.PI / 6
-  petMesh.add(body)
-
-  // 头部
-  const headGeometry = new THREE.SphereGeometry(0.5, 32, 32)
-  const head = new THREE.Mesh(headGeometry, bodyMaterial)
-  head.position.set(0.8, 0.5, 0)
-  petMesh.add(head)
-
-  // 耳朵（垂耳）
-  const earGeometry = new THREE.SphereGeometry(0.2, 16, 16)
-  const leftEar = new THREE.Mesh(earGeometry, bodyMaterial)
-  leftEar.position.set(0.2, 0.8, 0.5)
-  leftEar.scale.set(1, 1.5, 0.5)
-
-  const rightEar = new THREE.Mesh(earGeometry, bodyMaterial)
-  rightEar.position.set(0.2, 0.8, -0.5)
-  rightEar.scale.set(1, 1.5, 0.5)
-
-  petMesh.add(leftEar, rightEar)
-
-  // 项圈
-  const collarColor = new THREE.Color(formData.value.collar_color)
-  const collarGeometry = new THREE.TorusGeometry(0.55, 0.08, 8, 24)
-  const collarMaterial = new THREE.MeshPhongMaterial({ color: collarColor })
-  const collar = new THREE.Mesh(collarGeometry, collarMaterial)
-  collar.position.set(0.7, 0.5, 0)
-  collar.rotation.z = Math.PI / 4
-  petMesh.add(collar)
-
-  // 尾巴
-  const tailGeometry = new THREE.ConeGeometry(0.2, 1.5, 8)
-  const tail = new THREE.Mesh(tailGeometry, bodyMaterial)
-  tail.position.set(-1.2, 0, 0)
-  tail.rotation.z = Math.PI / 3
-  petMesh.add(tail)
-
-  if (formData.value.photo_path) {
-    addPhotoBadge(head, formData.value.photo_path)
-  }
-}
-
-// 通用模型
-const createDefault = (color: THREE.Color) => {
-  const geometry = new THREE.IcosahedronGeometry(1, 4)
-  const material = new THREE.MeshPhongMaterial({ color })
-  const mesh = new THREE.Mesh(geometry, material)
-  petMesh.add(mesh)
-}
-
-// 添加照片徽章
-const addPhotoBadge = (parent: THREE.Mesh, photoPath: string) => {
-  const canvas = document.createElement('canvas')
-  const ctx = canvas.getContext('2d')!
-  canvas.width = 256
-  canvas.height = 256
-
-  // 圆形裁剪
-  ctx.beginPath()
-  ctx.arc(128, 128, 128, 0, Math.PI * 2)
-  ctx.clip()
-
-  // 加载图片
-  const img = new Image()
-  img.onload = () => {
-    ctx.drawImage(img, 0, 0, 256, 256)
-    const texture = new THREE.CanvasTexture(canvas)
-    const badgeGeometry = new THREE.PlaneGeometry(0.5, 0.5)
-    const badgeMaterial = new THREE.MeshBasicMaterial({ map: texture })
-    const badge = new THREE.Mesh(badgeGeometry, badgeMaterial)
-    badge.position.z = 0.5
-    parent.add(badge)
-  }
-  img.src = photoPath
-}
-
-// 鼠标控制
-const setupMouseControls = () => {
-  let isDragging = false
-  let previousMousePosition = { x: 0, y: 0 }
-
-  canvasRef.value?.addEventListener('mousedown', (e) => {
-    isDragging = true
-    previousMousePosition = { x: e.clientX, y: e.clientY }
-  })
-
-  document.addEventListener('mousemove', (e) => {
-    if (!isDragging) return
-    const deltaX = e.clientX - previousMousePosition.x
-    const deltaY = e.clientY - previousMousePosition.y
-    petMesh.rotation.y += deltaX * 0.005
-    petMesh.rotation.x += deltaY * 0.005
-  })
-
-  document.addEventListener('mouseup', () => {
-    isDragging = false
-  })
-
-  canvasRef.value?.addEventListener('wheel', (e) => {
-    e.preventDefault()
-    camera.position.z += e.deltaY * 0.01
-    camera.position.z = Math.max(2, Math.min(10, camera.position.z))
-  })
-}
-
-// 动画播放
-const playAnimation = (type: string) => {
-  const duration = 0.5
-  const startTime = Date.now()
-
-  const animateFrame = () => {
-    const elapsed = (Date.now() - startTime) / 1000
-    const progress = Math.min(elapsed / duration, 1)
-
-    if (type === 'greet') {
-      petMesh.rotation.y = Math.sin(progress * Math.PI) * 0.3
-    } else if (type === 'tilt') {
-      petMesh.rotation.z = Math.sin(progress * Math.PI) * 0.2
-    } else if (type === 'alert') {
-      petMesh.position.y = Math.sin(progress * Math.PI * 2) * 0.1
-    }
-
-    if (progress < 1) {
-      requestAnimationFrame(animateFrame)
-    }
-  }
-  animateFrame()
-}
-
-// 主动画循环
-const animate = () => {
-  animationId = requestAnimationFrame(animate)
-  renderer.render(scene, camera)
-}
-
-// 加载配置
-const loadConfig = async () => {
+function createScene() {
+  if (!stage.value || !canvas.value) return
   try {
-    const res = await fetch(`/api/consultation/avatar/${props.petId}`)
-    const data = await res.json()
-    config.value = data
-    formData.value = { ...data }
-  } catch (e) {
-    console.error('加载配置失败', e)
+    renderer = new THREE.WebGLRenderer({ canvas: canvas.value, antialias: true, alpha: true, powerPreference: 'low-power' })
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, props.compact ? 1.5 : 2))
+    renderer.outputEncoding = THREE.sRGBEncoding
+    camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0.1, 50)
+    camera.position.set(0, 0.4, 6)
+    camera.lookAt(0, 0.12, 0)
+    scene = new THREE.Scene()
+    scene.add(new THREE.HemisphereLight('#fff7e7', '#aa8e78', 1.72))
+    const key = new THREE.DirectionalLight('#fff2e7', 1.5)
+    key.position.set(-3, 5, 6)
+    scene.add(key)
+    const fill = new THREE.DirectionalLight('#e9f8ff', 0.65)
+    fill.position.set(4, 1, -3)
+    scene.add(fill)
+    state.value = 'ready'
+    replacePet()
+  } catch {
+    state.value = 'fallback'
+    clearScene()
   }
 }
 
-// 保存配置
-const saveConfig = async () => {
-  try {
-    const res = await fetch(`/api/consultation/avatar/${props.petId}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(formData.value),
-    })
-    if (res.ok) {
-      config.value = formData.value
-      // 重新渲染模型
-      scene.remove(petMesh)
-      createPetMesh()
-      emit('configSaved')
+function replacePet() {
+  if (!scene || state.value !== 'ready') return
+  if (portraitLoading) {
+    portraitLoading.onload = null
+    portraitLoading.onerror = null
+    portraitLoading = null
+  }
+  if (pet) {
+    scene.remove(pet.model)
+    disposePet(pet.model)
+  }
+  const selected = buildPet(form)
+  pet = selected
+  scene.add(pet.model)
+  resize()
+  if (!portraitUrl.value) return
+
+  const picture = new Image()
+  if (new URL(portraitUrl.value, window.location.href).origin !== window.location.origin) picture.crossOrigin = 'anonymous'
+  picture.onload = () => {
+    portraitLoading = null
+    if (!mounted || pet !== selected || state.value !== 'ready') return
+    try {
+      applyPortrait(selected, picture, form.fur_color === 'default')
+      requestFrame()
+    } catch {
+      // A blocked/unsupported photo still leaves an interactive 3D template.
     }
-  } catch (e) {
-    console.error('保存配置失败', e)
+  }
+  picture.onerror = () => { portraitLoading = null }
+  portraitLoading = picture
+  picture.src = portraitUrl.value
+}
+
+function resize() {
+  if (!renderer || !camera || !stage.value || !pet) return
+  const { clientWidth, clientHeight } = stage.value
+  if (!clientWidth || !clientHeight) return
+  renderer.setSize(clientWidth, clientHeight, false)
+  const halfHeight = form.ear_style === 'long' || pet.kind === 'rabbit' ? 1.33 : 1.18
+  const halfWidth = halfHeight * clientWidth / clientHeight
+  camera.left = -halfWidth
+  camera.right = halfWidth
+  camera.top = halfHeight
+  camera.bottom = -halfHeight
+  camera.zoom = cameraZoom
+  camera.updateProjectionMatrix()
+  requestFrame()
+}
+
+function requestFrame() {
+  if (mounted && renderer && visible && !document.hidden && !animationFrame && state.value === 'ready') {
+    animationFrame = requestAnimationFrame(paint)
   }
 }
 
-const onPhotoUpload = (response: any) => {
-  if (response.path) {
-    formData.value.photo_path = response.path
+function paint(now) {
+  animationFrame = 0
+  if (!pet || !renderer || !visible || document.hidden || state.value !== 'ready') return
+  const idle = props.autoPlay && !reducedMotionQuery?.matches && !drag
+  if (!idle || now - lastRender >= (props.compact ? 32 : 16) || gesture) {
+    const t = now / 1000
+    let bounce = 0
+    let nod = 0
+    let tilt = 0
+    if (gesture) {
+      const progress = (now - gesture.started) / 680
+      const arc = Math.sin(Math.PI * THREE.MathUtils.clamp(progress, 0, 1))
+      if (gesture.name === 'tilt') tilt = arc * 0.24
+      else if (gesture.name === 'alert') bounce = arc * 0.21
+      else nod = arc * 0.20
+      if (progress >= 1) gesture = null
+    }
+    pet.model.position.y = (idle ? Math.sin(t * 2.5) * 0.045 : 0) + bounce
+    pet.model.rotation.y = yaw + (idle ? Math.sin(t * 1.2) * 0.1 : 0)
+    pet.model.rotation.x = pitch + nod
+    pet.model.rotation.z = tilt
+    pet.tail.rotation.y = idle ? Math.sin(t * 5) * 0.16 : 0
+    renderer.render(scene, camera)
+    lastRender = now
   }
+  if (idle || gesture) requestFrame()
 }
+
+function playAnimation(name = 'greet') {
+  if (!pet || reducedMotionQuery?.matches) return
+  gesture = { name, started: performance.now() }
+  requestFrame()
+}
+defineExpose({ playAnimation })
+
+function startDrag(event) {
+  if (props.compact || event.button !== 0 || drag) return
+  drag = { pointerId: event.pointerId, x: event.clientX, y: event.clientY, moved: false }
+  canvas.value?.setPointerCapture(event.pointerId)
+}
+
+function moveDrag(event) {
+  if (drag?.pointerId !== event.pointerId) return
+  const dx = event.clientX - drag.x
+  const dy = event.clientY - drag.y
+  yaw += dx * 0.012
+  pitch = THREE.MathUtils.clamp(pitch + dy * 0.008, -0.42, 0.42)
+  drag.moved ||= dx !== 0 || dy !== 0
+  drag.x = event.clientX
+  drag.y = event.clientY
+  requestFrame()
+}
+
+function endDrag(event) {
+  if (drag?.pointerId !== event.pointerId) return
+  if (!drag.moved && event.type === 'pointerup') playAnimation()
+  drag = null
+  requestFrame()
+}
+
+function rotateWithKeyboard(event) {
+  if (props.compact || !['ArrowLeft', 'ArrowRight', 'Enter', ' '].includes(event.key)) return
+  event.preventDefault()
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') yaw += event.key === 'ArrowLeft' ? -0.20 : 0.20
+  else playAnimation()
+  requestFrame()
+}
+
+function zoom(event) {
+  if (props.compact || !event.ctrlKey) return
+  event.preventDefault()
+  cameraZoom = THREE.MathUtils.clamp(cameraZoom - event.deltaY * 0.002, 0.8, 1.7)
+  resize()
+}
+
+function loseContext(event) {
+  event.preventDefault()
+  state.value = 'fallback'
+  if (animationFrame) cancelAnimationFrame(animationFrame)
+  animationFrame = 0
+}
+
+function restoreContext() {
+  clearScene()
+  createScene()
+}
+
+function clearScene() {
+  if (portraitLoading) {
+    portraitLoading.onload = null
+    portraitLoading.onerror = null
+    portraitLoading = null
+  }
+  if (animationFrame) cancelAnimationFrame(animationFrame)
+  animationFrame = 0
+  if (pet) disposePet(pet.model)
+  renderer?.dispose()
+  renderer = scene = camera = pet = null
+}
+
+watch(() => [props.petId, props.petSpecies], () => {
+  changedPhoto.value = null
+  remotePhoto.value = null
+  brokenPortrait.value = ''
+  yaw = -0.14
+  pitch = 0
+  cameraZoom = 1
+  gesture = null
+  drag = null
+  Object.assign(form, defaults())
+  if (mounted) loadConfig()
+})
+watch(() => props.petPhoto, value => {
+  if (value) changedPhoto.value = null
+})
+watch([() => form.template, () => form.fur_color, () => form.ear_style, () => form.collar_color, portraitUrl], replacePet)
+watch(() => props.autoPlay, requestFrame)
 
 onMounted(() => {
+  mounted = true
+  reducedMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)')
+  reducedMotionQuery.addEventListener('change', requestFrame)
+  document.addEventListener('visibilitychange', requestFrame)
+  window.addEventListener(avatarEvent, syncAvatar)
+  if (!props.compact) {
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(resize)
+      resizeObserver.observe(stage.value)
+    } else {
+      window.addEventListener('resize', resize)
+    }
+    if (typeof IntersectionObserver !== 'undefined') {
+      intersectionObserver = new IntersectionObserver(([entry]) => {
+        visible = entry.isIntersecting
+        if (visible) requestFrame()
+      })
+      intersectionObserver.observe(stage.value)
+    }
+  }
+  createScene()
   loadConfig()
-  setTimeout(initThreeJS, 100)
+})
+
+onBeforeUnmount(() => {
+  mounted = false
+  settingsRequest += 1
+  resizeObserver?.disconnect()
+  intersectionObserver?.disconnect()
+  reducedMotionQuery?.removeEventListener('change', requestFrame)
+  document.removeEventListener('visibilitychange', requestFrame)
+  window.removeEventListener('resize', resize)
+  window.removeEventListener(avatarEvent, syncAvatar)
+  clearScene()
 })
 </script>
 
-<style scoped lang="css">
-.pet-3d-avatar-container {
-  display: flex;
-  flex-direction: column;
-  gap: 1rem;
-  width: 100%;
-  max-width: 600px;
-}
-
-.canvas-wrapper {
+<style scoped>
+.pet-avatar { display: grid; gap: 12px; width: 100%; min-width: 0; }
+.pet-stage {
   position: relative;
+  display: grid;
   width: 100%;
   aspect-ratio: 1;
-  background: #f5f5f5;
-  border-radius: 8px;
+  max-height: 292px;
   overflow: hidden;
+  place-items: center;
+  border-radius: 22px;
+  background: radial-gradient(ellipse at 55% 64%, color-mix(in srgb, var(--color-secondary-light) 60%, var(--color-bg-card)), var(--color-bg));
 }
-
-canvas {
-  width: 100%;
-  height: 100%;
-  display: block;
-}
-
-.interact-hint {
-  position: absolute;
-  bottom: 10px;
-  right: 10px;
-  font-size: 12px;
-  color: #999;
-  background: rgba(255, 255, 255, 0.8);
-  padding: 4px 8px;
-  border-radius: 4px;
-}
-
-.fallback-avatar {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 100%;
-  aspect-ratio: 1;
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
-  border-radius: 8px;
-  color: white;
-  font-size: 48px;
-}
-
-.photo-fallback img,
-.text-fallback {
-  max-width: 100%;
-  max-height: 100%;
-}
-
-.photo-preview {
-  margin-top: 8px;
-  width: 100px;
-  height: 100px;
-  overflow: hidden;
-  border-radius: 4px;
-}
-
-.photo-preview img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.config-panel {
-  width: 100%;
-}
-
-.card-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-
-.animation-controls {
-  display: flex;
-  justify-content: center;
-  gap: 8px;
-}
-
-@media (max-width: 768px) {
-  .pet-3d-avatar-container {
-    max-width: 100%;
-  }
-}
+canvas { display: block; width: 100%; height: 100%; touch-action: pan-y; cursor: grab; }
+canvas:active { cursor: grabbing; }
+canvas:focus-visible { outline: 2px solid var(--color-primary-dark); outline-offset: -3px; }
+.stage-fallback { display: grid; place-items: center; width: min(68%, 172px); aspect-ratio: 1; align-items: center; font-size: 3.5rem; }
+.stage-fallback img { width: 100%; height: 100%; object-fit: cover; border-radius: 32%; }
+.stage-help { position: absolute; right: 10px; bottom: 9px; color: var(--color-text-secondary); font-size: 12px; pointer-events: none; }
+.pose-actions { display: flex; justify-content: center; gap: 5px; }
+.avatar-note { margin: 0 0 10px; color: var(--color-text-secondary); font-size: 13px; line-height: 1.6; }
+.avatar-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 12px; }
+.avatar-fields :deep(.el-select) { width: 100%; }
+.compact, .compact .pet-stage { display: block; width: 100%; height: 100%; aspect-ratio: 1; }
+.compact .pet-stage { background: none; border-radius: 0; }
+.compact .stage-fallback { width: 100%; height: 100%; font-size: 2.15rem; }
+.compact .stage-fallback img { width: 78%; height: 78%; border-radius: 50%; }
+.compact canvas { cursor: inherit; }
 </style>

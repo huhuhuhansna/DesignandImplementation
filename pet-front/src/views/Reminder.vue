@@ -20,7 +20,7 @@
         class="inline-flex items-center gap-2 rounded-xl border border-[var(--color-border)] px-3 py-2 text-sm hover:bg-[var(--color-bg-elevated)] transition-colors"
         @click="doReadAll"
       >
-        <i class="fa-solid fa-check-double" />全部已读
+        <i class="fa-solid fa-check-double" />{{ store.isAdmin ? '全站标为已读' : '全部已读' }}
       </button>
       <el-button type="primary" size="large" class="ml-auto" @click="openAdd">
         <i class="fa-solid fa-plus mr-1" />新建提醒
@@ -28,7 +28,9 @@
     </div>
 
     <!-- 空状态 -->
-    <el-empty v-if="!list.length" :description="emptyDesc">
+    <el-alert v-if="loadFailed" type="error" title="提醒暂时无法加载" :closable="false" />
+    <p v-else-if="loading" class="py-8 text-center text-sm" role="status">正在加载提醒…</p>
+    <el-empty v-else-if="!list.length" :description="emptyDesc">
       <template #image><i class="fa-solid fa-bell text-6xl text-[var(--color-primary)]/30" /></template>
     </el-empty>
 
@@ -86,6 +88,7 @@
     <!-- 新建提醒弹窗 -->
     <el-dialog v-model="dialog" title="新建提醒" width="480px">
       <el-form :model="form" label-position="top">
+        <p v-if="!store.isOwner" class="mb-3 text-sm text-[var(--color-text-secondary)]">提醒会显示在宠物主人的「小提醒」里。</p>
         <el-form-item label="宠物">
           <el-select v-model="form.pet_id" class="w-full" size="large" placeholder="选择宠物">
             <el-option v-for="p in pets" :key="p.id" :label="p.name" :value="p.id" />
@@ -100,10 +103,10 @@
           </el-select>
         </el-form-item>
         <el-form-item label="标题">
-          <el-input v-model="form.title" size="large" placeholder="例如：该做年度体检了" />
+          <el-input v-model.trim="form.title" size="large" maxlength="100" placeholder="例如：该做年度体检了" />
         </el-form-item>
         <el-form-item label="内容">
-          <el-input v-model="form.content" type="textarea" :rows="3" />
+          <el-input v-model="form.content" type="textarea" :rows="3" maxlength="500" />
         </el-form-item>
         <el-form-item label="提醒日期">
           <el-date-picker v-model="form.remind_date" type="date" value-format="YYYY-MM-DD" class="w-full" size="large" />
@@ -111,7 +114,7 @@
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -119,17 +122,23 @@
 
 <script setup>
 import { computed, onMounted, reactive, ref } from 'vue'
-import { ElMessage } from 'element-plus'
+import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   addReminder, deleteReminder, getReminderPets, getReminders, readAll, readReminder
 } from '../api'
 import { todayStr } from '../utils/date'
+import { useUserStore } from '../store/user'
 
+const store = useUserStore()
 const list = ref([])
 const pets = ref([])
 const status = ref(-1)
 const dialog = ref(false)
 const unreadCount = ref(0)
+const loading = ref(true)
+const loadFailed = ref(false)
+const saving = ref(false)
+let loadVersion = 0
 
 const tabs = [
   { label: '全部', value: -1, icon: 'fa-solid fa-list' },
@@ -151,12 +160,20 @@ const typeIcon = t => ({ vaccine: 'fa-solid fa-syringe', checkup: 'fa-solid fa-s
 const typeTag = t => ({ vaccine: 'warning', checkup: 'success', deworm: 'danger', other: 'info' })[t]
 
 async function load() {
-  list.value = await getReminders({ status: status.value })
-  // 统计未读数（不过滤 status）
+  const version = ++loadVersion
+  const filter = status.value
+  loading.value = true
+  loadFailed.value = false
   try {
-    const all = await getReminders({ status: 0 })
-    unreadCount.value = all.length
-  } catch {}
+    const rows = await getReminders()
+    if (version !== loadVersion) return
+    list.value = filter < 0 ? rows : rows.filter(row => row.status === filter)
+    unreadCount.value = rows.filter(row => row.status === 0).length
+  } catch {
+    if (version === loadVersion) loadFailed.value = true
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
 }
 
 function openAdd() {
@@ -169,21 +186,52 @@ function openAdd() {
 }
 
 async function save() {
+  if (saving.value) return
   if (!form.pet_id) { ElMessage.warning('先选宠物'); return }
   if (!form.title) { ElMessage.warning('标题不能为空'); return }
   if (!form.remind_date) { ElMessage.warning('提醒日期不能为空'); return }
-  await addReminder(form)
-  ElMessage.success('添加成功')
-  dialog.value = false
-  load()
+  saving.value = true
+  try {
+    await addReminder(form)
+    ElMessage.success('添加成功')
+    dialog.value = false
+    await refreshReminders()
+  } finally {
+    saving.value = false
+  }
 }
 
-async function doRead(row) { await readReminder(row.id); load() }
-async function doReadAll() { await readAll(); ElMessage.success('已全部标记为完成'); load() }
-async function del(row) { await deleteReminder(row.id); ElMessage.success('已删除'); load() }
+async function refreshReminders() {
+  window.dispatchEvent(new Event('pet-reminder:changed'))
+  await load()
+}
 
-onMounted(async () => {
-  pets.value = await getReminderPets().catch(() => [])
+async function doRead(row) {
+  await readReminder(row.id)
+  await refreshReminders()
+}
+
+async function doReadAll() {
+  if (store.isAdmin) {
+    try {
+      await ElMessageBox.confirm('这会把所有宠物主人的未读提醒一并标为已读。', '全站标为已读', { type: 'warning' })
+    } catch {
+      return
+    }
+  }
+  await readAll()
+  ElMessage.success('已全部标记为已读')
+  await refreshReminders()
+}
+
+async function del(row) {
+  await deleteReminder(row.id)
+  ElMessage.success('已删除')
+  await refreshReminders()
+}
+
+onMounted(() => {
+  getReminderPets().then(rows => { pets.value = rows }).catch(() => {})
   load()
 })
 </script>

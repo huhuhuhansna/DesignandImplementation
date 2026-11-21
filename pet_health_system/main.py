@@ -9,6 +9,7 @@ from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
 from app import models  # noqa: F401  建表前先把模型都加载进来
+from app.api import care, outing
 from app.config import CORS_ORIGINS
 from app.database import Base, engine
 from app.api import auth, pet, vaccine, medical, reminder, ai_service, dashboard, notice, consultation_api, logs_api
@@ -60,6 +61,8 @@ async def value_error_handler(request: Request, exc: ValueError):
 os.makedirs("static/photos", exist_ok=True)
 app.mount("/static", StaticFiles(directory="static"), name="static")
 
+app.include_router(care.router)
+app.include_router(outing.router)
 app.include_router(auth.router)
 app.include_router(pet.router)
 app.include_router(vaccine.router)

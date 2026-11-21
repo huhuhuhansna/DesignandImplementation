@@ -9,14 +9,15 @@
       </template>
 
       <!-- 筛选器 -->
-      <el-form :model="filters" layout="inline" class="filters">
+      <el-form :model="filters" inline class="filters">
         <el-form-item label="操作类型">
           <el-select v-model="filters.action" clearable placeholder="全部">
             <el-option label="授权生成" value="auth_generate" />
             <el-option label="授权使用" value="auth_use" />
             <el-option label="病历创建" value="medical_create" />
             <el-option label="疫苗记录" value="vaccine_create" />
-            <el-option label="提醒生成" value="reminder_generate" />
+            <el-option label="疫苗修改" value="vaccine_update" />
+            <el-option label="疫苗删除" value="vaccine_delete" />
           </el-select>
         </el-form-item>
 
@@ -32,13 +33,14 @@
         </el-form-item>
 
         <el-form-item>
-          <el-button type="primary" @click="fetchLogs">查询</el-button>
+          <el-button type="primary" @click="applyFilters">查询</el-button>
           <el-button @click="resetFilters">重置</el-button>
         </el-form-item>
       </el-form>
 
       <!-- 日志表格 -->
-      <el-table :data="logs" stripe v-loading="loading">
+      <el-alert v-if="failed" type="error" title="操作日志暂时无法加载" :closable="false" />
+      <el-table :data="logs" stripe v-loading="loading" empty-text="暂无符合条件的操作日志">
         <el-table-column prop="create_time" label="时间" width="180" />
         <el-table-column prop="action" label="操作" width="120">
           <template #default="{ row }">
@@ -63,7 +65,7 @@
       </el-table>
 
       <!-- 分页 -->
-      <el-pagination
+      <el-pagination v-if="total > 0"
         v-model:current-page="page"
         v-model:page-size="pageSize"
         :page-sizes="[10, 20, 50]"
@@ -110,6 +112,8 @@
 
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
+import { getPets } from '../api'
+import request from '../api/request'
 
 interface OperationLog {
   id: number
@@ -119,16 +123,17 @@ interface OperationLog {
   pet_id?: number
   status: string
   reason?: string
-  details?: string
+  details?: Record<string, unknown>
 }
 
 const logs = ref<OperationLog[]>([])
 const loading = ref(false)
+const failed = ref(false)
 const page = ref(1)
 const pageSize = ref(20)
 const total = ref(0)
 
-const filters = ref({
+const filters = ref<{ action: string; pet_id: number | '' }>({
   action: '',
   pet_id: '',
 })
@@ -136,36 +141,39 @@ const filters = ref({
 const petOptions = ref<Array<{ id: number; name: string }>>([])
 const selectedLog = ref<OperationLog | null>(null)
 const detailsVisible = ref(false)
+let requestNumber = 0
 
 // 获取日志
 const fetchLogs = async () => {
+  const currentRequest = ++requestNumber
   loading.value = true
+  failed.value = false
   try {
-    const params = new URLSearchParams({
-      page: page.value.toString(),
-      page_size: pageSize.value.toString(),
+    const data = await request.get<OperationLog[], { items: OperationLog[]; total: number }>('/api/logs/operations', {
+      params: {
+        page: page.value, page_size: pageSize.value, include_total: true,
+        action: filters.value.action || undefined, pet_id: filters.value.pet_id || undefined
+      }
     })
-    if (filters.value.action) params.append('action', filters.value.action)
-    if (filters.value.pet_id) params.append('pet_id', filters.value.pet_id.toString())
-
-    const res = await fetch(`/api/logs/operations?${params}`)
-    const data = await res.json()
-    logs.value = data
-  } catch (e) {
-    console.error('加载日志失败', e)
+    if (currentRequest !== requestNumber) return
+    logs.value = data.items
+    total.value = data.total
+  } catch {
+    if (currentRequest !== requestNumber) return
+    failed.value = true
+    logs.value = []
+    total.value = 0
   } finally {
-    loading.value = false
+    if (currentRequest === requestNumber) loading.value = false
   }
 }
 
 // 获取宠物列表
 const loadPets = async () => {
   try {
-    const res = await fetch('/api/pet/list')
-    const data = await res.json()
-    petOptions.value = data
-  } catch (e) {
-    console.error('加载宠物失败', e)
+    petOptions.value = await getPets()
+  } catch {
+    petOptions.value = []
   }
 }
 
@@ -176,7 +184,8 @@ const getActionType = (action: string) => {
     auth_use: 'success',
     medical_create: 'info',
     vaccine_create: 'info',
-    reminder_generate: 'info',
+    vaccine_update: 'info',
+    vaccine_delete: 'danger',
   }
   return typeMap[action] || 'info'
 }
@@ -188,23 +197,21 @@ const showDetails = (log: OperationLog) => {
 }
 
 // 格式化详情
-const formatDetails = (details: string) => {
-  try {
-    const obj = typeof details === 'string' ? JSON.parse(details) : details
-    return Object.entries(obj).map(([key, value], index) => ({
-      id: index,
-      label: `${key}: ${JSON.stringify(value)}`,
-    }))
-  } catch {
-    return [{ id: 0, label: details }]
-  }
+const formatDetails = (details: Record<string, unknown>) => {
+  return Object.entries(details).map(([key, value], index) => ({
+    id: index,
+    label: `${key}: ${JSON.stringify(value)}`,
+  }))
 }
 
-// 重置筛选
+const applyFilters = () => {
+  if (page.value === 1) return fetchLogs()
+  page.value = 1
+}
+
 const resetFilters = () => {
   filters.value = { action: '', pet_id: '' }
-  page.value = 1
-  fetchLogs()
+  applyFilters()
 }
 
 onMounted(() => {

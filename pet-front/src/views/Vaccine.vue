@@ -21,7 +21,9 @@
     </div>
 
     <!-- 空状态 -->
-    <el-empty v-if="!petId" description="先选一只宠物开始登记">
+    <el-alert v-if="loadFailed" type="error" title="疫苗记录暂时无法加载" :closable="false" />
+    <p v-else-if="loading" class="py-8 text-center text-sm" role="status">正在加载疫苗记录…</p>
+    <el-empty v-else-if="!petId" description="先选一只宠物开始登记">
       <template #image><i class="fa-solid fa-syringe text-6xl text-[var(--color-primary)]/30" /></template>
     </el-empty>
     <el-empty v-else-if="!list.length" description="还没有疫苗记录，点上面按钮登记一条吧">
@@ -62,26 +64,26 @@
     <el-dialog v-model="dialog" :title="form.id ? '编辑疫苗' : '登记疫苗'" width="480px">
       <el-form :model="form" label-position="top">
         <el-form-item label="疫苗名称">
-          <el-input v-model="form.vaccine_name" size="large" placeholder="如：三联、狂犬" />
+          <el-input v-model.trim="form.vaccine_name" size="large" maxlength="100" placeholder="如：三联、狂犬" />
         </el-form-item>
         <div class="grid grid-cols-2 gap-3">
           <el-form-item label="接种日期">
             <el-date-picker v-model="form.vaccinate_date" type="date" value-format="YYYY-MM-DD" class="w-full" size="large" />
           </el-form-item>
-          <el-form-item label="下次接种">
+          <el-form-item label="下次接种（选填）">
             <el-date-picker v-model="form.next_date" type="date" value-format="YYYY-MM-DD" class="w-full" size="large" />
           </el-form-item>
         </div>
         <div class="grid grid-cols-2 gap-3">
           <el-form-item label="医院">
-            <el-input v-model="form.hospital" size="large" />
+            <el-input v-model="form.hospital" size="large" maxlength="100" />
           </el-form-item>
           <el-form-item label="批号">
-            <el-input v-model="form.batch_no" size="large" />
+            <el-input v-model="form.batch_no" size="large" maxlength="50" />
           </el-form-item>
         </div>
         <el-form-item label="备注">
-          <el-input v-model="form.remark" type="textarea" :rows="2" />
+          <el-input v-model="form.remark" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
       </el-form>
       <div
@@ -89,11 +91,11 @@
         class="mb-3 rounded-xl bg-[var(--color-bg-elevated)] p-3 text-xs text-[var(--color-text-muted)]"
       >
         <i class="fa-solid fa-circle-info mr-1 text-[var(--color-primary)]" />
-        本系统"开具疫苗"仅为**系统记录疫苗接种信息、自动生成下一次免疫提醒**，不具备医疗处方法律效力。
+        填写下次接种日期后，系统会为主人添加免疫提醒。
       </div>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -101,20 +103,26 @@
 
 <script setup>
 import { onMounted, reactive, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { addVaccine, deleteVaccine, getPets, getVaccines, updateVaccine } from '../api'
 import { useUserStore } from '../store/user'
 import { todayStr } from '../utils/date'
 const store = useUserStore()
+const route = useRoute()
 
 const pets = ref([])
 const petId = ref(null)
 const list = ref([])
 const dialog = ref(false)
+const loading = ref(true)
+const loadFailed = ref(false)
+const saving = ref(false)
+let loadVersion = 0
 
 const form = reactive({
   id: null, pet_id: null, vaccine_name: '',
-  vaccinate_date: '', next_date: '', hospital: '', batch_no: '', remark: ''
+  vaccinate_date: '', next_date: null, hospital: '', batch_no: '', remark: ''
 })
 
 function daysLeft(dateStr) {
@@ -136,14 +144,25 @@ function tagType(dateStr) {
 }
 
 async function load() {
-  if (!petId.value) return
-  list.value = await getVaccines(petId.value)
+  const id = petId.value
+  const version = ++loadVersion
+  loading.value = true
+  loadFailed.value = false
+  list.value = []
+  try {
+    const records = id ? await getVaccines(id) : []
+    if (version === loadVersion) list.value = records
+  } catch {
+    if (version === loadVersion) loadFailed.value = true
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
 }
 
 function openAdd() {
   Object.assign(form, {
     id: null, pet_id: petId.value, vaccine_name: '',
-    vaccinate_date: todayStr(), next_date: '', hospital: '', batch_no: '', remark: ''
+    vaccinate_date: todayStr(), next_date: null, hospital: '', batch_no: '', remark: ''
   })
   dialog.value = true
 }
@@ -155,25 +174,40 @@ function openEdit(row) {
 }
 
 async function save() {
+  if (saving.value) return
   if (!form.vaccine_name || !form.vaccinate_date) { ElMessage.warning('疫苗名称和接种日期必填'); return }
   if (form.next_date && form.next_date < form.vaccinate_date) { ElMessage.warning('下次接种日期不能早于接种日期'); return }
-  if (form.id) await updateVaccine(form.id, form)
-  else await addVaccine(form)
-  ElMessage.success('保存成功')
-  dialog.value = false
-  load()
+  saving.value = true
+  try {
+    const payload = { ...form, next_date: form.next_date || null }
+    if (form.id) await updateVaccine(form.id, payload)
+    else await addVaccine(payload)
+    window.dispatchEvent(new Event('pet-reminder:changed'))
+    ElMessage.success('保存成功')
+    dialog.value = false
+    await load()
+  } finally {
+    saving.value = false
+  }
 }
 
 async function del(row) {
   await ElMessageBox.confirm('确定删除这条疫苗记录？对应提醒也会删除', '提示', { type: 'warning' })
-  await deleteVaccine(row.id); ElMessage.success('已删除'); load()
+  await deleteVaccine(row.id)
+  window.dispatchEvent(new Event('pet-reminder:changed'))
+  ElMessage.success('已删除')
+  await load()
 }
 
 onMounted(async () => {
-  pets.value = await getPets()
-  if (pets.value.length) {
-    petId.value = pets.value[0].id
-    load()
+  try {
+    pets.value = await getPets()
+    const requested = Number(route.query.petId)
+    petId.value = pets.value.find(pet => pet.id === requested)?.id ?? pets.value[0]?.id ?? null
+    await load()
+  } catch {
+    loadFailed.value = true
+    loading.value = false
   }
 })
 </script>

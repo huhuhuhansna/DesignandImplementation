@@ -3,12 +3,13 @@
     <!-- ========== 侧边栏（PC 固定 / 移动抽屉） ========== -->
     <!-- 遮罩层（仅移动端） -->
     <div
-      v-if="isMobile && sidebarOpen"
+      v-if="!store.isOwner && isMobile && sidebarOpen"
       class="fixed inset-0 z-30 bg-black/40 lg:hidden"
       @click="sidebarOpen = false"
     />
 
     <aside
+      v-if="!store.isOwner"
       :class="[
         'fixed lg:sticky top-0 left-0 z-40 h-screen w-64 shrink-0 transform transition-transform duration-300',
         'bg-[var(--color-bg-sidebar)] border-r border-[var(--color-border)]',
@@ -55,13 +56,21 @@
     </aside>
 
     <!-- ========== 主内容区 ========== -->
-    <div class="flex-1 flex flex-col min-w-0">
+    <div
+      class="flex flex-col min-w-0"
+      :class="store.isOwner ? 'owner-shell' : 'flex-1'"
+    >
       <!-- 顶栏 -->
       <header
-        class="sticky top-0 z-20 flex h-16 items-center justify-between gap-3 border-b border-[var(--color-border)] bg-[var(--color-bg-elevated)]/80 px-4 lg:px-6 backdrop-blur-md"
+        class="sticky top-0 z-20 border-b border-[var(--color-border)] backdrop-blur-md"
+        :class="store.isOwner ? 'owner-header' : 'flex h-16 items-center justify-between gap-3 bg-[var(--color-bg-elevated)]/80 px-4 lg:px-6'"
       >
         <!-- 左：汉堡按钮 + 页面标题 -->
-        <div class="flex items-center gap-3">
+        <router-link v-if="store.isOwner" to="/dashboard" class="owner-brand" aria-label="宠物小窝首页">
+          <span class="owner-brand-icon"><i class="fa-solid fa-paw" aria-hidden="true" /></span>
+          <span>宠物小窝</span>
+        </router-link>
+        <div v-else class="flex items-center gap-3">
           <button
             class="lg:hidden flex h-10 w-10 items-center justify-center rounded-xl hover:bg-[var(--color-border-light)] transition-colors"
             @click="sidebarOpen = true"
@@ -78,6 +87,7 @@
         <div class="flex items-center gap-1 lg:gap-2">
           <!-- 提醒快捷入口 -->
           <router-link
+            v-if="!store.isOwner"
             to="/reminder"
             class="relative flex h-10 w-10 items-center justify-center rounded-xl hover:bg-[var(--color-border-light)] transition-colors"
           >
@@ -139,19 +149,51 @@
         </div>
       </header>
 
+      <nav v-if="store.isOwner" class="owner-nav" aria-label="主人端导航">
+        <router-link
+          v-for="item in ownerPrimary"
+          :key="item.path"
+          :to="item.path"
+          class="owner-nav-link"
+          :class="{ 'owner-nav-active': activePath === item.path }"
+          :aria-current="activePath === item.path ? 'page' : undefined"
+        >
+          <i :class="ownerIcons[item.path]" aria-hidden="true" />
+          <span>{{ item.title }}</span>
+          <span v-if="item.path === '/reminder' && unread" class="owner-dot" aria-hidden="true" />
+          <span v-if="item.path === '/reminder' && unread" class="sr-only">{{ unread }} 条未读</span>
+        </router-link>
+        <el-dropdown trigger="click" placement="top-end" @command="go">
+          <button type="button" class="owner-nav-link" :class="{ 'owner-nav-active': ownerMoreActive }">
+            <i class="fa-solid fa-ellipsis" aria-hidden="true" /><span>更多</span>
+          </button>
+          <template #dropdown>
+            <el-dropdown-menu>
+              <el-dropdown-item v-for="item in ownerMore" :key="item.path" :command="item.path">
+                <i :class="item.icon" class="mr-2" aria-hidden="true" />{{ item.title }}
+              </el-dropdown-item>
+            </el-dropdown-menu>
+          </template>
+        </el-dropdown>
+      </nav>
+
       <!-- 路由内容 -->
-      <main class="flex-1 p-4 lg:p-6 overflow-x-hidden">
+      <main class="flex-1 overflow-x-hidden" :class="store.isOwner ? 'owner-content' : 'p-4 lg:p-6'">
         <router-view :key="$route.fullPath" />
       </main>
+
+      <PetCompanion v-if="store.isOwner && store.user?.id" :key="store.user.id" :owner-id="store.user.id" />
     </div>
   </div>
 </template>
 
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onMounted, onUnmounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useUserStore, useUiStore } from '../store/user'
 import { getTodayCount } from '../api'
+
+const PetCompanion = defineAsyncComponent(() => import('../components/PetCompanion.vue'))
 
 const router = useRouter()
 const route = useRoute()
@@ -182,11 +224,23 @@ const menuItems = computed(() => {
     .filter(r => r.meta?.menu)
     .filter(r => !r.meta?.roles || r.meta.roles.includes(store.user?.role))
     .map(r => ({
-      path: r.path,
+      path: `/${r.path}`,
       title: r.meta.rolesMap?.[store.user?.role] || r.meta.title,
       icon: r.meta.icon
     }))
 })
+
+const ownerIcons = {
+  '/dashboard': 'fa-solid fa-house',
+  '/pets': 'fa-solid fa-paw',
+  '/care': 'fa-solid fa-book-open',
+  '/reminder': 'fa-regular fa-bell'
+}
+const ownerPrimary = computed(() => Object.keys(ownerIcons)
+  .map(path => menuItems.value.find(item => item.path === path))
+  .filter(Boolean))
+const ownerMore = computed(() => menuItems.value.filter(item => !ownerIcons[item.path]))
+const ownerMoreActive = computed(() => ownerMore.value.some(item => item.path === activePath.value))
 
 // 顶栏页面标题（也按角色取 rolesMap）
 const pageTitle = computed(() => {
@@ -202,10 +256,12 @@ const roleTag = computed(() => ({ owner: 'info', doctor: 'success', admin: 'dang
 
 // 未读提醒数
 const unread = ref(0)
+let unreadRequest = 0
 async function refreshUnread() {
+  const version = ++unreadRequest
   try {
     const res = await getTodayCount()
-    unread.value = res.count ?? 0
+    if (version === unreadRequest) unread.value = res.count ?? 0
   } catch { /* 静默失败 */ }
 }
 watch(() => route.path, () => {
@@ -223,13 +279,111 @@ function doLogout() {
   router.push('/login')
 }
 
-onMounted(refreshUnread)
-onUnmounted(() => window.removeEventListener('resize', handleResize))
+onMounted(() => {
+  window.addEventListener('pet-reminder:changed', refreshUnread)
+  refreshUnread()
+})
+onUnmounted(() => {
+  window.removeEventListener('resize', handleResize)
+  window.removeEventListener('pet-reminder:changed', refreshUnread)
+})
 </script>
 
 <style scoped>
 /* 侧边栏滚动条 */
 nav::-webkit-scrollbar {
   width: 4px;
+}
+
+.app-wrapper.role-owner {
+  --owner-shell-width: 560px;
+  --owner-bottom-bar: calc(55px + max(6px, env(safe-area-inset-bottom, 0px)));
+  background: color-mix(in srgb, var(--color-secondary), var(--color-bg) 94%);
+}
+.owner-shell {
+  width: min(100%, var(--owner-shell-width));
+  min-height: 100dvh;
+  margin-inline: auto;
+  background: var(--color-bg);
+}
+.owner-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 62px;
+  padding: env(safe-area-inset-top, 0px) 17px 0;
+  background: color-mix(in srgb, var(--color-bg-elevated), transparent 7%);
+}
+.owner-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  white-space: nowrap;
+  color: var(--color-text);
+  font-size: 17px;
+  font-weight: 750;
+}
+.owner-brand-icon {
+  display: grid;
+  width: 36px;
+  height: 36px;
+  place-items: center;
+  border-radius: 13px;
+  background: var(--color-secondary-light);
+  color: #35624a;
+}
+.owner-nav {
+  position: fixed;
+  z-index: 40;
+  bottom: 0;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(100%, var(--owner-shell-width));
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: center;
+  gap: 3px;
+  padding: 6px 10px max(6px, env(safe-area-inset-bottom, 0px));
+  border-top: 1px solid var(--color-border);
+  background: color-mix(in srgb, var(--color-bg-elevated), transparent 5%);
+  backdrop-filter: blur(14px);
+}
+.owner-nav :deep(.el-dropdown) { display: flex; }
+.owner-nav :deep(.el-dropdown) > .owner-nav-link { width: 100%; }
+.owner-nav-link {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-direction: column;
+  gap: 5px;
+  min-height: 48px;
+  min-width: 0;
+  padding: 4px 2px;
+  border-radius: 15px;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.owner-nav-link > i { font-size: 16px; }
+.owner-nav-link:hover,
+.owner-nav-active {
+  background: color-mix(in srgb, var(--color-secondary), var(--color-bg-elevated) 85%);
+  color: var(--color-text);
+}
+.owner-nav-active { font-weight: 700; }
+.owner-dot {
+  position: absolute;
+  top: 6px;
+  right: calc(50% - 14px);
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--color-danger);
+}
+.owner-content {
+  width: 100%;
+  padding: 17px clamp(14px, 4vw, 22px) calc(var(--owner-bottom-bar) + 88px);
 }
 </style>

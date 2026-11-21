@@ -19,7 +19,7 @@ root 密码 `123456`，与 `.env` 的 `DB_PASSWORD` 一致。`02-启动系统.ba
 ## 前端有两种模式，别混
 
 - 开发：`npm run dev`，5173 端口，走 CORS（`CORS_ORIGINS` 配置）
-- 演示：`npm run build`，产出到 `pet_health_system/frontend_dist/`，后端同源托管 8000
+- 演示：`npm run build:serve`，产出到 `pet_health_system/frontend_dist/`，后端同源托管 8000
 
 **改完前端必须重新 build**，`frontend_dist` 不会自动更新，也不入库。答辩只用起一个 8000 端口。
 

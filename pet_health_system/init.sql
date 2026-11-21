@@ -13,6 +13,10 @@ USE pet_health_system;
 
 SET FOREIGN_KEY_CHECKS = 0;
 
+-- 这些表由后端启动时创建，重建演示库时先清理旧数据及外键。
+DROP TABLE IF EXISTS `care_checkin`, `care_task`, `weight_record`;
+DROP TABLE IF EXISTS `consultation_code`, `pet_avatar_config`, `operation_log`;
+
 -- 用户表
 DROP TABLE IF EXISTS `sys_user`;
 CREATE TABLE `sys_user` (
@@ -42,6 +46,7 @@ CREATE TABLE `pet` (
   `photo`       VARCHAR(255) DEFAULT NULL COMMENT '照片相对路径',
   `owner_id`    INT          NOT NULL COMMENT '所属主人',
   `doctor_id`   INT          DEFAULT NULL COMMENT '接诊医生',
+  `doctor_assigned_time` DATETIME DEFAULT NULL COMMENT '接诊医生分配时间',
   `remark`      VARCHAR(500) DEFAULT NULL,
   `create_time` DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
   PRIMARY KEY (`id`),

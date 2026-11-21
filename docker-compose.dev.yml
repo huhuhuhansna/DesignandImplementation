@@ -1,0 +1,44 @@
+# 开发环境 docker-compose 配置
+# 用法: docker-compose -f docker-compose.yml -f docker-compose.dev.yml up
+
+version: '3.8'
+
+services:
+  mysql:
+    environment:
+      MYSQL_PASSWORD_EXPIRE_LOGS_SAFE: 0
+    # 开发时不需要严格的健康检查
+    healthcheck:
+      interval: 30s
+      timeout: 10s
+      retries: 3
+
+  ollama:
+    # 开发时允许更低的资源限制
+    deploy:
+      resources:
+        limits:
+          memory: 4G
+
+  app:
+    # 开发时用本地源码而不是镜像
+    build:
+      context: .
+      dockerfile: Dockerfile
+      cache_from:
+        - pet-health-system:latest
+    # 挂载源代码以实现热重载（需要后端支持）
+    volumes:
+      - ./pet_health_system:/app
+      - ./pet_health_system/static:/app/static
+    environment:
+      # 开发时启用调试
+      DEBUG: "true"
+    ports:
+      - "8000:8000"
+
+# 备注：
+# 前端开发用单独命令：
+#   cd pet-front && npm run dev
+# 后端源码修改后需要重启容器：
+#   docker-compose -f docker-compose.yml -f docker-compose.dev.yml restart app

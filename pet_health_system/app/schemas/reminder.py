@@ -8,7 +8,7 @@ class ReminderIn(BaseModel):
     pet_id: int
     type: str = "vaccine"
     title: str = Field(min_length=1, max_length=100)
-    content: Optional[str] = None
+    content: Optional[str] = Field(default=None, max_length=500)
     remind_date: date
 
 

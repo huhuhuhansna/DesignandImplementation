@@ -9,7 +9,7 @@ class OperationLog(Base):
     __tablename__ = "operation_log"
 
     id = Column(Integer, primary_key=True, autoincrement=True)
-    user_id = Column(Integer, ForeignKey("sys_user.id"), nullable=False)  # 执行者
+    user_id = Column(Integer, ForeignKey("sys_user.id", ondelete="CASCADE"), nullable=False)  # 执行者
     action = Column(String(50), nullable=False)  # 操作类型
     # 如：auth_generate / auth_use / medical_create / vaccine_create / reminder_generate
 
@@ -17,7 +17,7 @@ class OperationLog(Base):
     # 如：pet / medical_record / vaccine_record / reminder
 
     resource_id = Column(Integer)  # 关联的资源 id
-    pet_id = Column(Integer, ForeignKey("pet.id"))  # 涉及的宠物 id，便于查询
+    pet_id = Column(Integer, ForeignKey("pet.id", ondelete="SET NULL"))  # 涉及的宠物 id，便于查询
 
     details = Column(Text)  # 变更详情（JSON格式）如 {"code": "ABC123", "pet_name": "团子"}
     status = Column(String(20), default="success")  # success / failed

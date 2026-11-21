@@ -18,7 +18,10 @@ router = APIRouter(prefix="/api/dashboard", tags=["统计"])
 
 @router.get("/overview")
 def overview(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    pet_ids = [p.id for p in db.query(Pet).filter(visible_pet_filter(user)).all()]
+    pet_ids = db.scalars(select(Pet.id).where(visible_pet_filter(user))).all()
+    assigned_pet_ids = (
+        db.scalars(select(Pet.id).where(Pet.doctor_id == user.id)).all() if user.role == "doctor" else pet_ids
+    )
 
     vac_count = 0
     med_count = 0
@@ -29,18 +32,22 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_current_use
         vac_count = db.query(VaccineRecord).count()
         med_count = db.query(MedicalRecord).count()
 
-    unread = (
-        db.query(Reminder)
-        .filter(Reminder.user_id == user.id, Reminder.status == 0)
-        .count()
-    )
-
-    return {
+    unread = db.query(Reminder).filter(Reminder.status == 0)
+    if user.role != "admin":
+        unread = unread.filter(Reminder.user_id == user.id)
+    counts = {
         "pet_count": len(pet_ids),
         "vaccine_count": vac_count,
         "medical_count": med_count,
-        "unread_count": unread,
+        "unread_count": unread.count(),
     }
+    if user.role == "admin":
+        counts["user_count"] = db.query(User).count()
+    elif user.role == "doctor":
+        counts["assigned_pet_count"] = len(assigned_pet_ids)
+        counts["assigned_vaccine_count"] = db.query(VaccineRecord).filter(VaccineRecord.pet_id.in_(assigned_pet_ids)).count()
+        counts["assigned_medical_count"] = db.query(MedicalRecord).filter(MedicalRecord.pet_id.in_(assigned_pet_ids)).count()
+    return counts
 
 
 # 最近6个月的就诊次数，前端画折线图

@@ -1,6 +1,7 @@
+import json
 from datetime import datetime
-from typing import Optional
-from pydantic import BaseModel, Field
+from typing import Literal, Optional
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ConsultationCodeGenIn(BaseModel):
@@ -24,11 +25,10 @@ class ConsultationCodeUseIn(BaseModel):
 
 class AvatarConfigIn(BaseModel):
     """头像配置请求"""
-    template: str = Field(default="cat", description="cat/dog/default")
-    photo_path: Optional[str] = None
-    fur_color: str = Field(default="default")
-    ear_style: str = Field(default="default")
-    collar_color: str = Field(default="default")
+    template: Literal["cat", "dog", "rabbit", "default"] = "default"
+    fur_color: str = Field(default="default", pattern=r"^(default|#[0-9a-fA-F]{6})$")
+    ear_style: Literal["default", "long", "short", "floppy"] = "default"
+    collar_color: str = Field(default="default", pattern=r"^(default|#[0-9a-fA-F]{6})$")
 
 
 class AvatarConfigOut(BaseModel):
@@ -48,6 +48,8 @@ class AvatarConfigOut(BaseModel):
 
 class OperationLogOut(BaseModel):
     """操作日志响应"""
+    model_config = ConfigDict(from_attributes=True)
+
     id: int
     user_id: int
     action: str
@@ -59,8 +61,20 @@ class OperationLogOut(BaseModel):
     reason: Optional[str]
     create_time: datetime
 
-    class Config:
-        from_attributes = True
+    @field_validator("details", mode="before")
+    @classmethod
+    def decode_details(cls, value):
+        if isinstance(value, str):
+            try:
+                value = json.loads(value)
+            except ValueError:
+                return None
+        return value if isinstance(value, dict) else None
+
+
+class OperationLogPage(BaseModel):
+    items: list[OperationLogOut]
+    total: int
 
 
 class PetTimelineItemOut(BaseModel):

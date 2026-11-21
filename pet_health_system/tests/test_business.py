@@ -3,6 +3,7 @@
 from datetime import date, timedelta
 
 from app.database import SessionLocal
+from app.models.medical_record import MedicalRecord
 from app.models.reminder import Reminder
 from app.services.task_scheduler import scan_vaccine_expire
 
@@ -20,13 +21,14 @@ def test_vaccine_add_and_list(client, owner):
     pid = _pet(client, owner, "疫苗狗")
     r = client.post(
         "/api/vaccine",
-        json={"pet_id": pid, "vaccine_name": "犬六联", "vaccinate_date": "2024-03-01"},
+        json={"pet_id": pid, "vaccine_name": "犬六联", "vaccinate_date": "2024-03-01", "next_date": ""},
         headers=owner,
     )
     assert r.status_code == 200
     rows = client.get(f"/api/vaccine/pet/{pid}", headers=owner).json()
     assert len(rows) == 1
     assert rows[0]["vaccine_name"] == "犬六联"
+    assert rows[0]["next_date"] is None
 
 
 def test_vaccine_rejects_next_before_vaccinate(client, owner):
@@ -73,11 +75,14 @@ def test_vaccine_update_syncs_reminder(client, owner):
             "pet_id": pid,
             "vaccine_name": "犬四联",
             "vaccinate_date": _iso(date.today()),
-            "next_date": _iso(date.today() + timedelta(days=10)),
+            "next_date": _iso(date.today() + timedelta(days=5)),
         },
         headers=owner,
     )
     rec_id = r.json()["id"]
+    scan_vaccine_expire()
+    before = [row for row in client.get("/api/reminder", headers=owner).json() if row["pet_id"] == pid]
+    assert {row["source"] for row in before} == {"auto", "manual"}
     client.put(
         f"/api/vaccine/{rec_id}",
         json={
@@ -167,13 +172,18 @@ def test_medical_edit_and_delete(client, doctor, owner):
         headers=doctor,
     )
     rec = client.get(f"/api/medical/pet/{pid}", headers=doctor).json()[0]
+    assert rec["doctor_name"] == "张医生"
+    with SessionLocal.begin() as db:
+        db.get(MedicalRecord, rec["id"]).ai_summary = "之前的摘要"
     r = client.put(
         f"/api/medical/{rec['id']}",
         json={"pet_id": pid, "visit_date": "2024-05-03", "diagnosis": "改过"},
         headers=doctor,
     )
     assert r.status_code == 200
-    assert client.get(f"/api/medical/{rec['id']}", headers=doctor).json()["diagnosis"] == "改过"
+    changed = client.get(f"/api/medical/{rec['id']}", headers=doctor).json()
+    assert changed["diagnosis"] == "改过"
+    assert changed["ai_summary"] is None
     assert client.delete(f"/api/medical/{rec['id']}", headers=doctor).status_code == 200
 
 
@@ -230,6 +240,50 @@ def test_reminder_read_and_delete(client, owner):
     rid = [x for x in client.get("/api/reminder", headers=owner).json() if x["title"] == "读我"][0]["id"]
     assert client.put(f"/api/reminder/{rid}/read", headers=owner).status_code == 200
     assert client.delete(f"/api/reminder/{rid}", headers=owner).status_code == 200
+
+
+def test_deworm_reminder_and_bulk_read_scope(client, admin, owner, owner2):
+    created = []
+    for headers in (owner, owner2):
+        pid = _pet(client, headers, "驱虫提醒")
+        response = client.post(
+            "/api/reminder",
+            json={"pet_id": pid, "type": "deworm", "title": "该驱虫了", "remind_date": _iso(date.today())},
+            headers=headers,
+        )
+        assert response.status_code == 200
+        created.append(response.json()["id"])
+
+    assert client.put("/api/reminder/read-all", headers=owner).status_code == 200
+    statuses = {r["id"]: r["status"] for r in client.get("/api/reminder", headers=admin).json()}
+    assert [statuses[rid] for rid in created] == [1, 0]
+    assert client.put("/api/reminder/read-all", headers=admin).status_code == 200
+    assert client.get("/api/reminder?status=0", headers=admin).json() == []
+
+
+def test_operation_log_serialization_pagination_and_pet_filter(client, admin, owner, owner2, doctor):
+    pid = _pet(client, owner, "日志宠物")
+    for index in range(3):
+        response = client.post(
+            "/api/vaccine",
+            json={"pet_id": pid, "vaccine_name": f"疫苗{index}", "vaccinate_date": _iso(date.today())},
+            headers=owner,
+        )
+        assert response.status_code == 200
+    response = client.post("/api/medical", json={"pet_id": pid, "visit_date": _iso(date.today())}, headers=doctor)
+    assert response.status_code == 200
+
+    params = {"pet_id": pid, "action": "vaccine_create", "page_size": 2, "include_total": True}
+    page1 = client.get("/api/logs/operations", headers=admin, params=params).json()
+    page2 = client.get("/api/logs/operations", headers=owner, params={**params, "page": 2}).json()
+    assert page1["total"] == page2["total"] == 3
+    assert len(page1["items"]) == 2 and len(page2["items"]) == 1
+    assert page2["items"][0]["details"]["vaccine_name"] == "疫苗0"
+    assert client.get("/api/logs/operations", headers=owner2, params=params).json() == {"items": [], "total": 0}
+    medical_logs = client.get(
+        "/api/logs/operations", headers=admin, params={"pet_id": pid, "action": "medical_create"}
+    ).json()
+    assert len(medical_logs) == 1 and medical_logs[0]["resource_id"] == response.json()["id"]
 
 
 def test_scan_creates_once_and_handles_expired(client, owner):

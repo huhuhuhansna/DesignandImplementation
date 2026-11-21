@@ -1,0 +1,84 @@
+# 生产环境 docker-compose 配置
+# 用法: docker-compose -f docker-compose.yml -f docker-compose.prod.yml up
+
+version: '3.8'
+
+services:
+  mysql:
+    # 使用稳定版本而不是 latest
+    image: mysql:8.0.35
+    restart: always
+    environment:
+      MYSQL_ROOT_PASSWORD: "${DB_PASSWORD}"
+      MYSQL_DATABASE: "${DB_NAME}"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_general_ci
+      - --max_connections=500
+      - --max_allowed_packet=256M
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+  ollama:
+    image: ollama/ollama:0.1.32  # 锁定版本
+    restart: always
+    deploy:
+      resources:
+        limits:
+          cpus: '4'
+          memory: 8G
+        reservations:
+          cpus: '2'
+          memory: 4G
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+  app:
+    image: pet-health-system:latest  # 改为镜像名而不是 build
+    restart: always
+    environment:
+      # 覆盖默认值
+      DB_PASSWORD: "${DB_PASSWORD}"
+      JWT_SECRET: "${JWT_SECRET}"
+      OLLAMA_URL: "${OLLAMA_URL}"
+    deploy:
+      resources:
+        limits:
+          cpus: '2'
+          memory: 2G
+        reservations:
+          cpus: '1'
+          memory: 1G
+      # 如需使用 nginx 负载均衡，改为 2-3 个副本
+      replicas: 1
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "100m"
+        max-file: "5"
+
+# 备注：
+# 1. 生产环境前需要先构建镜像：docker build -t pet-health-system:latest .
+# 2. 建议使用环境变量文件: docker-compose --env-file .env.prod up
+# 3. 需要 GPU 支持时，在 ollama 服务添加：
+#    deploy:
+#      resources:
+#        reservations:
+#          devices:
+#            - driver: nvidia
+#              count: 1
+#              capabilities: [gpu]

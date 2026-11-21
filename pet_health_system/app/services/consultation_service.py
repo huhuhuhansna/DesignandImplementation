@@ -62,7 +62,7 @@ class ConsultationService:
         if not consultation_code.is_valid():
             reason = (
                 "接诊码已使用"
-                if consultation_code.used_by
+                if consultation_code.used_time or consultation_code.used_by
                 else "接诊码已过期"
             )
             OperationService.log(
@@ -114,7 +114,7 @@ class ConsultationService:
             action="auth_use",
             resource_type="consultation_code",
             resource_id=consultation_code.id,
-            pet_id=pet_id,
+            pet_id=pet.id,
             details={
                 "doctor_name": doctor.real_name or doctor.username,
                 "pet_name": pet.name,

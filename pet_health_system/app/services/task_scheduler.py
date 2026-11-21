@@ -29,7 +29,7 @@ def _make_auto_reminder(db: Session, pet: Pet, rec: VaccineRecord, today: date) 
         pet_id=pet.id,
         user_id=pet.owner_id,
         type="vaccine",
-        title=title,
+        title=title[:100],
         content=content,
         remind_date=today,
         source="auto",

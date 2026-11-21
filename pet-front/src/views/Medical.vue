@@ -16,7 +16,9 @@
     </div>
 
     <!-- 空状态 -->
-    <el-empty v-if="!petId" description="先选一只宠物">
+    <el-alert v-if="loadFailed" type="error" title="病历暂时无法加载" :closable="false" />
+    <p v-else-if="loading" class="py-8 text-center text-sm" role="status">正在加载病历…</p>
+    <el-empty v-else-if="!petId" description="先选一只宠物">
       <template #image><i class="fa-solid fa-stethoscope text-6xl text-[var(--color-primary)]/30" /></template>
     </el-empty>
     <el-empty v-else-if="!list.length" description="还没有病历记录">
@@ -39,7 +41,7 @@
               <h4 class="font-semibold text-[var(--color-text)]">{{ m.diagnosis || '待确认诊断' }}</h4>
               <p class="text-xs text-[var(--color-text-muted)]">
                 {{ m.visit_date }} · {{ m.doctor_name || '未记录医生' }}
-                <span v-if="m.cost" class="ml-2 text-[var(--color-warning)] font-medium">¥{{ m.cost }}</span>
+                <span v-if="m.cost > 0" class="ml-2 text-[var(--color-warning)] font-medium">¥{{ m.cost }}</span>
               </p>
             </div>
           </div>
@@ -75,26 +77,26 @@
           <el-date-picker v-model="form.visit_date" type="date" value-format="YYYY-MM-DD" class="w-full" size="large" />
         </el-form-item>
         <el-form-item label="症状">
-          <el-input v-model="form.symptom" type="textarea" :rows="2" />
+          <el-input v-model="form.symptom" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
         <el-form-item label="诊断">
-          <el-input v-model="form.diagnosis" type="textarea" :rows="2" />
+          <el-input v-model="form.diagnosis" type="textarea" :rows="2" maxlength="500" />
         </el-form-item>
         <el-form-item label="治疗方案">
           <el-input v-model="form.treatment" type="textarea" :rows="2" />
         </el-form-item>
         <div class="grid grid-cols-2 gap-3">
           <el-form-item label="用药">
-            <el-input v-model="form.medicine" size="large" />
+            <el-input v-model="form.medicine" size="large" maxlength="500" />
           </el-form-item>
           <el-form-item label="费用 (¥)">
-            <el-input-number v-model="form.cost" :min="0" :precision="2" class="w-full" size="large" />
+            <el-input-number v-model="form.cost" :min="0" :max="99999999.99" :precision="2" class="w-full" size="large" />
           </el-form-item>
         </div>
       </el-form>
       <template #footer>
         <el-button @click="dialog = false">取消</el-button>
-        <el-button type="primary" @click="save">保存</el-button>
+        <el-button type="primary" :loading="saving" @click="save">保存</el-button>
       </template>
     </el-dialog>
 
@@ -125,6 +127,10 @@ const dialog = ref(false)
 const sumDialog = ref(false)
 const sumText = ref('')
 const aiLoadingId = ref(null)
+const loading = ref(true)
+const loadFailed = ref(false)
+const saving = ref(false)
+let loadVersion = 0
 
 const form = reactive({
   id: null, pet_id: null, visit_date: '', symptom: '',
@@ -138,8 +144,19 @@ function canEdit(row) {
 }
 
 async function load() {
-  if (!petId.value) return
-  list.value = await getMedicals(petId.value)
+  const id = petId.value
+  const version = ++loadVersion
+  loading.value = true
+  loadFailed.value = false
+  list.value = []
+  try {
+    const records = id ? await getMedicals(id) : []
+    if (version === loadVersion) list.value = records
+  } catch {
+    if (version === loadVersion) loadFailed.value = true
+  } finally {
+    if (version === loadVersion) loading.value = false
+  }
 }
 
 function openAdd() {
@@ -154,11 +171,18 @@ function openEdit(row) {
 }
 
 async function save() {
+  if (saving.value) return
   if (!form.visit_date) { ElMessage.warning('就诊日期必填'); return }
-  if (form.id) await updateMedical(form.id, form)
-  else await addMedical(form)
-  ElMessage.success('保存成功')
-  dialog.value = false; load()
+  saving.value = true
+  try {
+    if (form.id) await updateMedical(form.id, form)
+    else await addMedical(form)
+    ElMessage.success('保存成功')
+    dialog.value = false
+    await load()
+  } finally {
+    saving.value = false
+  }
 }
 async function del(row) {
   await ElMessageBox.confirm('确定删除这条病历？', '提示', { type: 'warning' })
@@ -168,6 +192,11 @@ async function del(row) {
 async function genSummary(row) {
   aiLoadingId.value = row.id
   try {
+    if (row.ai_summary) {
+      sumText.value = row.ai_summary
+      sumDialog.value = true
+      return
+    }
     const res = await aiSummary({ record_id: row.id })
     if (!res.ok) { ElMessage.warning('AI 服务暂时不可用，请检查 Ollama 是否启动'); return }
     sumText.value = res.answer
@@ -179,10 +208,14 @@ async function genSummary(row) {
 }
 
 onMounted(async () => {
-  pets.value = await getPets()
-  const q = Number(route.query.petId)
-  if (q) petId.value = q
-  else if (pets.value.length) petId.value = pets.value[0].id
-  load()
+  try {
+    pets.value = await getPets()
+    const requested = Number(route.query.petId)
+    petId.value = pets.value.find(pet => pet.id === requested)?.id ?? pets.value[0]?.id ?? null
+    await load()
+  } catch {
+    loadFailed.value = true
+    loading.value = false
+  }
 })
 </script>

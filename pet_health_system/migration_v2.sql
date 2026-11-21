@@ -1,5 +1,7 @@
 -- 宠物健康档案系统 v2 数据库迁移脚本
 -- 添加：接诊码、头像配置、操作日志
+-- 仅用于尚无 pet.doctor_assigned_time 的旧库。当前 init.sql 已包含该字段，
+-- 新库由后端启动时自动创建接诊码、头像配置和操作日志表。
 
 USE pet_health_system;
 

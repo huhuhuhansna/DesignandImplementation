@@ -9,6 +9,27 @@ set MYSQL_BIN=%~dp0mysql\bin
 set OLLAMA_EXE=%~dp0ollama\ollama.exe
 set OLLAMA_MODELS=%~dp0ollama\models
 
+rem ---- 先确认后端解释器可用，迁移目录后的 venv 可能已经失效 ----
+set PY=python
+if exist "%APP%\venv\Scripts\python.exe" (
+  "%APP%\venv\Scripts\python.exe" -c "import uvicorn" >nul 2>&1
+  if not errorlevel 1 set "PY=%APP%\venv\Scripts\python.exe"
+)
+if exist "%ROOT%\.runtime\python\python.exe" (
+  "%ROOT%\.runtime\python\python.exe" -c "import uvicorn" >nul 2>&1
+  if not errorlevel 1 set "PY=%ROOT%\.runtime\python\python.exe"
+)
+if exist "%~dp0python\python.exe" (
+  "%~dp0python\python.exe" -c "import uvicorn" >nul 2>&1
+  if not errorlevel 1 set "PY=%~dp0python\python.exe"
+)
+"%PY%" -c "import uvicorn" >nul 2>&1
+if errorlevel 1 (
+  echo [错误] 找不到可用的 Python 和后端依赖，请查看打包说明。
+  pause
+  exit /b 1
+)
+
 rem ---- MySQL ----
 if not exist "%MYSQL_BIN%\mysqld.exe" (
   echo [错误] 没找到 MySQL，请先运行 01-初始化数据库.bat
@@ -36,10 +57,6 @@ if exist "%OLLAMA_EXE%" (
 )
 
 rem ---- 后端 ----
-set PY=python
-if exist "%~dp0python\python.exe" set PY=%~dp0python\python.exe
-if exist "%APP%\venv\Scripts\python.exe" set PY=%APP%\venv\Scripts\python.exe
-
 cd /d "%APP%"
 echo 启动后端，稍等几秒...
 start "pet-app" "%PY%" -m uvicorn main:app --host 0.0.0.0 --port 8000

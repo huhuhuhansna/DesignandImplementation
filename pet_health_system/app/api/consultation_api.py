@@ -45,7 +45,13 @@ def generate_consultation_code(
         consultation_code = (
             db.query(ConsultationCode).filter(ConsultationCode.code == code).first()
         )
-        return ConsultationCodeOut.from_orm(consultation_code)
+        return ConsultationCodeOut(
+            id=consultation_code.id,
+            code=consultation_code.code,
+            pet_id=consultation_code.pet_id,
+            expires_at=consultation_code.expires_at,
+            is_valid=consultation_code.is_valid(),
+        )
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
 
@@ -86,19 +92,20 @@ def get_avatar_config(
     check_pet(user, pet)
 
     config = db.query(PetAvatarConfig).filter(PetAvatarConfig.pet_id == pet_id).first()
-    if not config:
-        # 返回默认配置
-        return AvatarConfigOut(
-            id=0,
-            pet_id=pet_id,
-            template="cat" if pet.species == "猫" else "dog",
-            photo_path=pet.photo,
-            fur_color="default",
-            ear_style="default",
-            collar_color="default",
-            update_time=pet.create_time,
-        )
-    return config
+    return _avatar_view(pet, config)
+
+
+AVATAR_TEMPLATES = {"猫": "cat", "狗": "dog", "兔": "rabbit"}
+
+
+def _avatar_view(pet: Pet, config: PetAvatarConfig | None) -> AvatarConfigOut:
+    if config:
+        return AvatarConfigOut.model_validate(config).model_copy(update={"photo_path": pet.photo})
+    return AvatarConfigOut(
+        id=0, pet_id=pet.id, template=AVATAR_TEMPLATES.get(pet.species, "default"),
+        photo_path=pet.photo, fur_color="default", ear_style="default", collar_color="default",
+        update_time=pet.create_time,
+    )
 
 
 @router.post("/avatar/{pet_id}", response_model=AvatarConfigOut)
@@ -111,6 +118,8 @@ def save_avatar_config(
     """保存宠物头像配置"""
     pet = db.query(Pet).filter(Pet.id == pet_id).first()
     check_pet(user, pet)
+    if user.id != pet.owner_id and user.role != "admin":
+        raise HTTPException(403, "只有主人可以装扮自己的宠物")
 
     config = db.query(PetAvatarConfig).filter(PetAvatarConfig.pet_id == pet_id).first()
     if not config:
@@ -118,7 +127,7 @@ def save_avatar_config(
         db.add(config)
 
     config.template = data.template
-    config.photo_path = data.photo_path
+    config.photo_path = pet.photo
     config.fur_color = data.fur_color
     config.ear_style = data.ear_style
     config.collar_color = data.collar_color
@@ -142,4 +151,4 @@ def save_avatar_config(
         },
     )
 
-    return config
+    return _avatar_view(pet, config)

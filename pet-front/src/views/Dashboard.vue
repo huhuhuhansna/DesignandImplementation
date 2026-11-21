@@ -1,87 +1,87 @@
 <template>
   <div class="space-y-6">
     <!-- ==================== 1. 宠物主人端 ==================== -->
-    <template v-if="store.isOwner">
-      <!-- 欢迎条 -->
-      <div
-        class="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 rounded-2xl border border-[var(--color-border)] bg-gradient-to-r from-[var(--color-primary-light)]/40 to-[var(--color-secondary-light)]/40 p-5"
-      >
-        <div>
-          <h2 class="text-lg sm:text-xl font-bold">
-            {{ greeting }}，{{ store.user?.real_name || store.user?.username }} 的铲屎官
-            <i class="fa-solid fa-hand-wave ml-1 text-[var(--color-primary)]" />
-          </h2>
-          <p class="mt-1 text-sm text-[var(--color-text-secondary)]">
-            愿你的毛孩子们健康快乐 🐾
-          </p>
-        </div>
-        <div class="flex gap-2">
-          <router-link to="/pets" class="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--color-primary)] px-4 text-sm font-medium text-white shadow hover:shadow-md transition-shadow">
-            <i class="fa-solid fa-paw" />我的宠物
-          </router-link>
-          <router-link to="/reminder" class="inline-flex h-10 items-center gap-2 rounded-xl border border-[var(--color-border)] px-4 text-sm font-medium hover:bg-[var(--color-bg-elevated)] transition-colors">
-            <i class="fa-solid fa-bell" />提醒中心
+    <div v-if="store.isOwner" class="owner-home">
+      <section class="home-welcome" aria-labelledby="home-welcome-title">
+        <div class="home-welcome-copy">
+          <time :datetime="today"><i class="fa-regular fa-sun" aria-hidden="true" />{{ homeDate }}</time>
+          <h1 id="home-welcome-title">{{ greeting }}，{{ store.user?.real_name || store.user?.username }}</h1>
+          <p>{{ needsFirstPet ? '添加宠物后，体重和护理都记在它自己的日记里。' : '记下今天的体重，看看有没有要做的护理。' }}</p>
+          <router-link :to="needsFirstPet ? { path: '/pets', query: { add: '1' } } : '/care'" class="home-primary-link">
+            <i :class="needsFirstPet ? 'fa-solid fa-paw' : 'fa-solid fa-book-open'" aria-hidden="true" />
+            {{ needsFirstPet ? '添加宠物' : '打开健康日记' }}
           </router-link>
         </div>
-      </div>
 
-      <!-- 数字卡 -->
-      <div class="grid grid-cols-2 md:grid-cols-4 gap-4">
-        <div v-for="c in ownerCards" :key="c.label"
-          class="relative rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] p-5 shadow-sm hover:-translate-y-0.5 hover:shadow-lg transition-all">
-          <div class="flex items-start justify-between">
-            <div>
-              <p class="text-xs text-[var(--color-text-secondary)]">{{ c.label }}</p>
-              <p class="mt-2 text-3xl font-bold">{{ c.value }}</p>
+        <div class="home-keepsake" :class="{ 'is-empty': !keepsakePets.length }" aria-hidden="true">
+          <i class="fa-solid fa-paw keepsake-mark" />
+          <div v-for="(pet, index) in keepsakePets" :key="pet.id" class="keepsake" :class="{ 'keepsake-behind': index > 0 }">
+            <div class="keepsake-photo" :class="petPalette(pet.species)">
+              <img v-if="pet.photo && !brokenPhotos.has(pet.id)" :src="API_BASE + pet.photo" alt="" @error="brokenPhotos.add(pet.id)" />
+              <span v-else>{{ petPortrait(pet.species) }}</span>
             </div>
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl text-white" :class="c.iconBg"><i :class="c.icon" /></div>
+            <span class="keepsake-caption">{{ pet.name }}</span>
           </div>
         </div>
-      </div>
+      </section>
 
-      <!-- 最近提醒 + 快捷 AI -->
-      <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
-        <div class="lg:col-span-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] p-5 shadow-sm">
-          <h3 class="mb-3 text-sm font-semibold"><i class="fa-solid fa-bell mr-2 text-[var(--color-primary)]" />最近健康提醒</h3>
-          <div v-if="ownerReminders.length" class="space-y-3">
-            <div v-for="r in ownerReminders" :key="r.id"
-              class="flex items-center justify-between rounded-xl border border-[var(--color-border-light)] p-3 hover:bg-[var(--color-primary-light)]/20 transition-colors">
-              <div class="flex items-center gap-3">
-                <div class="flex h-9 w-9 items-center justify-center rounded-lg" :class="r.urgent ? 'bg-[var(--color-danger)]/10 text-[var(--color-danger)]' : 'bg-[var(--color-primary-light)] text-[var(--color-primary)]'">
-                  <i class="fa-solid fa-syringe" />
-                </div>
-                <div>
-                  <p class="text-sm font-medium">{{ r.pet_name }} · {{ r.title }}</p>
-                  <p class="text-xs text-[var(--color-text-muted)]">{{ r.date }} · {{ r.note }}</p>
-                </div>
+      <OutingCard
+        id="outing"
+        v-if="store.user?.id" :key="store.user.id"
+        :pets="ownerPets" :pets-loading="ownerLoading" :owner-id="store.user.id"
+      />
+
+      <div class="home-sections">
+        <section class="home-panel home-companions" aria-labelledby="home-pets-title">
+          <div class="home-panel-heading">
+            <h2 id="home-pets-title">我的宠物</h2>
+            <router-link to="/pets" class="home-text-link">看全部 <i class="fa-solid fa-arrow-right" aria-hidden="true" /></router-link>
+          </div>
+          <p v-if="ownerLoading" class="home-empty" role="status">正在找你的宠物…</p>
+          <p v-else-if="ownerPetsError" class="home-empty">宠物列表暂时加载失败。<router-link to="/pets" class="home-text-link">到我的宠物重试</router-link></p>
+          <p v-else-if="!ownerPets.length" class="home-empty">添加宠物后，它的健康日记就会在这里等你。</p>
+          <ul v-else class="companion-list">
+            <li v-for="pet in ownerPets.slice(0, 4)" :key="pet.id" class="companion-card">
+              <router-link :to="`/pets/${pet.id}`" class="companion-detail" :aria-label="`查看${pet.name}的资料`">
+                <span class="companion-photo" :class="petPalette(pet.species)" aria-hidden="true">
+                  <img v-if="pet.photo && !brokenPhotos.has(pet.id)" :src="API_BASE + pet.photo" alt="" @error="brokenPhotos.add(pet.id)" />
+                  <span v-else>{{ petPortrait(pet.species) }}</span>
+                </span>
+                <span class="companion-info">
+                  <strong>{{ pet.name }}</strong>
+                  <span>{{ pet.breed || pet.species }}<template v-if="pet.weight > 0"> · {{ pet.weight }} kg</template></span>
+                </span>
+              </router-link>
+              <router-link :to="{ path: '/care', query: { pet: pet.id } }" class="companion-diary" :aria-label="`打开${pet.name}的健康日记`">
+                健康日记 <i class="fa-solid fa-arrow-right" aria-hidden="true" />
+              </router-link>
+            </li>
+          </ul>
+        </section>
+
+        <section class="home-panel home-notes" aria-labelledby="home-reminders-title">
+          <div class="home-panel-heading">
+            <h2 id="home-reminders-title"><i class="fa-regular fa-bell" aria-hidden="true" /> 小提醒</h2>
+            <router-link to="/reminder" class="home-text-link">看全部 <i class="fa-solid fa-arrow-right" aria-hidden="true" /></router-link>
+          </div>
+          <p v-if="remindersLoading" class="home-empty" role="status">正在查看提醒…</p>
+          <p v-else-if="remindersError" class="home-empty">提醒暂时加载失败，<router-link to="/reminder" class="home-text-link">去小提醒看看</router-link>。</p>
+          <p v-else-if="!homeReminders.length" class="home-empty">没有新的提醒，今天可以松口气。</p>
+          <ul v-else class="home-note-list">
+            <li v-for="reminder in homeReminders" :key="reminder.id">
+              <span class="home-note-dot" aria-hidden="true" />
+              <div>
+                <strong>{{ reminder.title }}</strong>
+                <p>
+                  <time :datetime="reminder.remind_date">{{ reminder.remind_date === today ? '今天' : reminder.remind_date }}</time>
+                  <span v-if="reminder.pet_name && !reminder.title.includes(reminder.pet_name)"> · {{ reminder.pet_name }}</span>
+                </p>
               </div>
-              <el-tag v-if="r.urgent" type="danger" effect="dark" class="animate-pulse">{{ r.tag }}</el-tag>
-              <el-tag v-else :type="r.tagType" effect="light">{{ r.tag }}</el-tag>
-            </div>
-          </div>
-          <div v-else class="py-8 text-center text-[var(--color-text-muted)] text-sm">
-            <i class="fa-solid fa-sparkles text-2xl mr-1" />最近没有提醒，一切安好~
-          </div>
-        </div>
-
-        <!-- AI 快捷提问 -->
-        <router-link to="/ai" class="block rounded-2xl border border-dashed border-[var(--color-primary)]/40 bg-gradient-to-br from-[var(--color-primary-light)]/20 to-[var(--color-secondary-light)]/20 p-5 shadow-sm hover:shadow-md hover:border-[var(--color-primary)] transition-all">
-          <h3 class="mb-3 text-sm font-semibold text-[var(--color-primary)]"><i class="fa-solid fa-robot mr-2" />AI 养护小助手</h3>
-          <div class="space-y-2 text-xs">
-            <p class="rounded-lg bg-white/60 dark:bg-white/5 px-3 py-2 text-[var(--color-text-secondary)]"><i class="fa-solid fa-quote-left mr-1 text-[var(--color-primary)]/60" />猫可以吃人的感冒药吗？</p>
-            <p class="rounded-lg bg-white/60 dark:bg-white/5 px-3 py-2 text-[var(--color-text-secondary)]"><i class="fa-solid fa-quote-left mr-1 text-[var(--color-primary)]/60" />幼犬多久洗一次澡？</p>
-            <p class="rounded-lg bg-white/60 dark:bg-white/5 px-3 py-2 text-[var(--color-text-secondary)]"><i class="fa-solid fa-quote-left mr-1 text-[var(--color-primary)]/60" />疫苗什么时候打？</p>
-          </div>
-          <p class="mt-3 text-xs text-[var(--color-primary)] font-medium">点击进入对话 →</p>
-        </router-link>
+            </li>
+          </ul>
+        </section>
       </div>
-
-      <!-- 健康趋势 -->
-      <div class="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] p-5 shadow-sm">
-        <h3 class="mb-3 text-sm font-semibold"><i class="fa-solid fa-chart-line mr-2 text-[var(--color-primary)]" />我的宠物健康记录趋势</h3>
-        <div ref="trendRef" class="w-full h-[260px]" />
-      </div>
-    </template>
+    </div>
 
     <!-- ==================== 2. 兽医端 ==================== -->
     <template v-else-if="store.isDoctor">
@@ -90,7 +90,7 @@
       >
         <div>
           <h2 class="text-lg sm:text-xl font-bold">
-            {{ store.user?.real_name || store.user?.username }} 医生，今日有 {{ doctorStats.today_medical }} 只宠物等待你的接诊 🩺
+            {{ store.user?.real_name || store.user?.username }} 医生，欢迎回来
           </h2>
           <p class="mt-1 text-sm text-[var(--color-text-secondary)]">
             共管理 {{ doctorStats.patient_count }} 位接诊客户
@@ -217,11 +217,15 @@
 
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRoute } from 'vue-router'
 import * as echarts from 'echarts'
-import { API_BASE, getOverview, getPetSpecies, getTrend, getVaccineType } from '../api'
+import { API_BASE, getOverview, getPets, getPetSpecies, getReminders, getTrend, getVaccineType } from '../api'
 import { useUserStore } from '../store/user'
+import { todayStr } from '../utils/date'
+import OutingCard from '../components/OutingCard.vue'
 
 const store = useUserStore()
+const route = useRoute()
 
 // ============ 通用 ============
 const greeting = computed(() => {
@@ -231,6 +235,8 @@ const greeting = computed(() => {
   if (h < 18) return '下午好'
   return '晚上好'
 })
+const today = todayStr()
+const homeDate = new Intl.DateTimeFormat('zh-CN', { month: 'long', day: 'numeric', weekday: 'long' }).format(new Date())
 
 const charts = []
 const trendRef = ref(null)
@@ -245,53 +251,61 @@ function mkChart(el, opt) {
   return c
 }
 
-// ============ Owner 数据 ============
 const overview = ref({})
 const trendData = ref([])
 const vacData = ref([])
 const speciesData = ref([])
 
-const ownerCards = computed(() => [
-  { label: '我的宠物', value: overview.value.pet_count || 0, icon: 'fa-solid fa-paw', iconBg: 'bg-[var(--color-primary)]' },
-  { label: '即将到期', value: overview.value.expiring_count || 0, icon: 'fa-solid fa-syringe', iconBg: 'bg-[var(--color-secondary)]' },
-  { label: '今日提醒', value: overview.value.unread_count || 0, icon: 'fa-solid fa-bell', iconBg: 'bg-[var(--color-warning)]' },
-  { label: '年度记录', value: (overview.value.medical_count || 0) + (overview.value.vaccine_count || 0), icon: 'fa-solid fa-chart-line', iconBg: 'bg-[#409eff]' }
-])
+// ============ Owner 数据 ============
+const ownerPets = ref([])
+const ownerLoading = ref(true)
+const ownerPetsError = ref(false)
+const brokenPhotos = ref(new Set())
+const needsFirstPet = computed(() => !ownerLoading.value && !ownerPetsError.value && !ownerPets.value.length)
+const keepsakePets = computed(() => ownerPets.value.slice(0, 2))
+const homeReminders = ref([])
+const remindersLoading = ref(true)
+const remindersError = ref(false)
 
-// 模拟提醒列表（后端没返回具体列表就用 overview 里的汇总）
-const ownerReminders = computed(() => {
-  const list = []
-  if ((overview.value.expiring_count || 0) > 0) {
-    list.push({ id: 1, pet_name: '团子', title: '狂犬加强针', date: '3 天内到期', note: '请尽快接种', urgent: true, tag: '3 天内', tagType: 'danger' })
-  }
-  if ((overview.value.unread_count || 0) > 0) {
-    list.push({ id: 2, pet_name: '布丁', title: '体内驱虫', date: '7 天后到期', note: '定期驱虫保持健康', urgent: false, tag: '7 天后', tagType: 'warning' })
-  }
-  if (!list.length) {
-    list.push({ id: 0, pet_name: '', title: '', date: '', note: '', urgent: false, tag: '', tagType: 'info' })
-  }
-  return list
-})
+const petPortrait = species => ({ 猫: '🐱', 狗: '🐶', 兔: '🐰', 鸟: '🐦' })[species] || '🐾'
+const petPalette = species => ({ 猫: 'portrait-peach', 狗: 'portrait-honey', 兔: 'portrait-sage', 鸟: 'portrait-sky' })[species] || 'portrait-sage'
+
+async function loadOwnerHome() {
+  const petRequest = getPets()
+    .then(pets => { ownerPets.value = pets })
+    .catch(() => { ownerPetsError.value = true })
+    .finally(() => { ownerLoading.value = false })
+  const reminderRequest = getReminders({ status: 0 })
+    .then(reminders => {
+      // 先显示已到日期的提醒，其次展示日期最近的未来提醒。
+      const due = reminders.filter(reminder => reminder.remind_date <= today)
+      const upcoming = reminders.filter(reminder => reminder.remind_date > today).reverse()
+      homeReminders.value = [...due, ...upcoming].slice(0, 3)
+    })
+    .catch(() => { remindersError.value = true })
+    .finally(() => { remindersLoading.value = false })
+  await Promise.all([petRequest, reminderRequest])
+}
 
 // ============ Doctor 数据 ============
 const doctorPatients = ref([])
 const doctorStats = computed(() => ({
-  patient_count: overview.value.pet_count || 0,
-  today_medical: overview.value.medical_count || 0,
-  vaccine_pending: overview.value.vaccine_count || 0,
-  upcoming: overview.value.expiring_count || 0
+  patient_count: overview.value.assigned_pet_count || 0,
+  medical_count: overview.value.assigned_medical_count || 0,
+  vaccine_count: overview.value.assigned_vaccine_count || 0,
+  unread_count: overview.value.unread_count || 0
 }))
 const doctorCards = computed(() => [
   { label: '接诊客户', value: doctorStats.value.patient_count, icon: 'fa-solid fa-paw', iconBg: 'bg-[var(--color-primary)]' },
-  { label: '今日病历', value: doctorStats.value.today_medical, icon: 'fa-solid fa-stethoscope', iconBg: 'bg-[var(--color-secondary)]' },
-  { label: '待开疫苗', value: doctorStats.value.vaccine_pending, icon: 'fa-solid fa-syringe', iconBg: 'bg-[var(--color-warning)]' },
-  { label: '3 日内回访', value: doctorStats.value.upcoming, icon: 'fa-solid fa-calendar-check', iconBg: 'bg-[#409eff]' }
+  { label: '病历数', value: doctorStats.value.medical_count, icon: 'fa-solid fa-stethoscope', iconBg: 'bg-[var(--color-secondary)]' },
+  { label: '疫苗记录', value: doctorStats.value.vaccine_count, icon: 'fa-solid fa-syringe', iconBg: 'bg-[var(--color-warning)]' },
+  { label: '未读提醒', value: doctorStats.value.unread_count, icon: 'fa-solid fa-calendar-check', iconBg: 'bg-[#409eff]' }
 ])
 
 // ============ Admin 数据 ============
 const adminStats = computed(() => overview.value)
 const adminCards = computed(() => [
-  { label: '注册用户', value: overview.value.user_count ?? overview.value.pet_count ?? 0, icon: 'fa-solid fa-users', iconBg: 'bg-[var(--color-primary)]' },
+  { label: '注册用户', value: overview.value.user_count ?? 0, icon: 'fa-solid fa-users', iconBg: 'bg-[var(--color-primary)]' },
   { label: '录入宠物', value: overview.value.pet_count || 0, icon: 'fa-solid fa-dog', iconBg: 'bg-[var(--color-secondary)]' },
   { label: '病历总数', value: overview.value.medical_count || 0, icon: 'fa-solid fa-file-medical', iconBg: 'bg-[#409eff]' },
   { label: '疫苗记录', value: overview.value.vaccine_count || 0, icon: 'fa-solid fa-syringe', iconBg: 'bg-[var(--color-warning)]' }
@@ -360,6 +374,14 @@ function drawSpeciesChart() {
 
 // ============ 加载 ============
 onMounted(async () => {
+  if (store.isOwner) {
+    await loadOwnerHome()
+    if (route.query.section === 'outing') {
+      await nextTick()
+      document.getElementById('outing')?.scrollIntoView({ block: 'start' })
+    }
+    return
+  }
   try {
     overview.value = await getOverview()
     trendData.value = await getTrend().catch(() => [])
@@ -369,17 +391,14 @@ onMounted(async () => {
     // Doctor 额外加载接诊客户列表（用 pet 列表，doctor_id 已在后端过滤）
     if (store.isDoctor) {
       try {
-        const { getPets } = await import('../api')
-        doctorPatients.value = await getPets()
+        doctorPatients.value = (await getPets()).filter(pet => pet.doctor_id === store.user?.id)
       } catch { /* 静默 */ }
     }
 
     await nextTick()
 
     // 按角色决定画哪些图
-    if (store.isOwner) {
-      drawTrendChart()
-    } else if (store.isDoctor) {
+    if (store.isDoctor) {
       drawTrendChart()
     } else if (store.isAdmin) {
       drawTrendChart()
@@ -398,3 +417,316 @@ onBeforeUnmount(() => {
   charts.forEach(c => c && c.dispose())
 })
 </script>
+
+<style scoped>
+.owner-home {
+  --home-ink: #26463a;
+  --home-paper: #fffdf7;
+  --home-sage: #edf3e9;
+  --home-note: #fbf3e1;
+  --home-link: #3c6554;
+  --home-muted: #52675c;
+  display: grid;
+  gap: 26px;
+  max-width: 1136px;
+  margin-inline: auto;
+}
+
+:global(.dark) .owner-home {
+  --home-ink: #e6eedf;
+  --home-paper: #282c25;
+  --home-sage: #24382e;
+  --home-note: #352f25;
+  --home-link: #abd4b9;
+  --home-muted: #c0cfba;
+}
+
+.home-welcome {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(270px, .8fr);
+  align-items: center;
+  gap: 12px;
+  min-height: 320px;
+  overflow: hidden;
+  padding: clamp(24px, 5vw, 56px);
+  background: var(--home-sage);
+  color: var(--home-ink);
+  border-radius: 32px;
+}
+
+.home-welcome-copy time {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--home-muted);
+  font-size: .85rem;
+}
+
+.home-welcome-copy h1 {
+  margin: 12px 0 10px;
+  font-family: ui-serif, Georgia, 'Noto Serif CJK SC', 'Songti SC', SimSun, serif;
+  font-size: clamp(2rem, 4.4vw, 3.65rem);
+  font-weight: 800;
+  line-height: 1.16;
+  overflow-wrap: anywhere;
+}
+
+.home-welcome-copy p {
+  line-height: 1.7;
+  color: var(--home-muted);
+}
+
+.home-primary-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  margin-top: 23px;
+  padding: 10px 18px;
+  background: #315746;
+  border-radius: 999px;
+  color: #fffef8;
+  font-size: .9rem;
+  font-weight: 650;
+  transition: background-color .18s;
+}
+
+.home-primary-link:hover {
+  background: #244637;
+}
+
+.home-keepsake {
+  position: relative;
+  display: flex;
+  justify-content: center;
+  gap: 5px;
+  padding: 8px 0;
+  min-width: 0;
+}
+
+.keepsake-mark {
+  position: absolute;
+  z-index: -1;
+  right: -6%;
+  bottom: -20%;
+  font-size: clamp(5.5rem, 17vw, 12rem);
+  color: var(--home-link);
+  opacity: .07;
+  transform: rotate(12deg);
+}
+
+.home-keepsake.is-empty .keepsake-mark {
+  position: static;
+  opacity: .18;
+}
+
+.keepsake {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: clamp(114px, 16vw, 166px);
+  padding: 10px 10px 12px;
+  transform: rotate(-7deg);
+  color: #324938;
+  background: #fffdf6;
+  border-radius: 12px;
+  box-shadow: 0 12px 22px #243e2424;
+}
+
+.keepsake-behind {
+  align-self: flex-start;
+  margin-top: 20px;
+  margin-left: -3%;
+  transform: rotate(9deg);
+}
+
+.keepsake-caption {
+  overflow: hidden;
+  font-weight: 700;
+  font-size: .9rem;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.keepsake-photo,
+.companion-photo {
+  position: relative;
+  display: grid;
+  overflow: hidden;
+  place-items: center;
+  background: var(--portrait-bg, #e2eadc);
+}
+
+.keepsake-photo {
+  aspect-ratio: 1;
+  min-width: 0;
+  border-radius: 8px;
+  font-size: clamp(2.45rem, 5.6vw, 4.4rem);
+}
+
+.keepsake-photo img,
+.companion-photo img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.portrait-peach { --portrait-bg: #f6ded2; }
+.portrait-honey { --portrait-bg: #f5e4b9; }
+.portrait-sage { --portrait-bg: #dcead6; }
+.portrait-sky { --portrait-bg: #dfe8f2; }
+
+.home-sections {
+  display: grid;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 22px;
+}
+
+.home-panel {
+  min-width: 0;
+  padding: clamp(18px, 3vw, 28px);
+  background: var(--home-paper);
+  border: 1px solid var(--color-border);
+  border-radius: 25px;
+}
+
+.home-notes {
+  background: var(--home-note);
+}
+
+.home-panel-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.home-panel-heading h2 {
+  color: var(--home-ink);
+  font-size: clamp(1.14rem, 2.3vw, 1.4rem);
+  font-weight: 770;
+}
+
+.home-panel-heading h2 i {
+  font-size: .8em;
+}
+
+.home-text-link,
+.companion-diary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex: none;
+  min-height: 33px;
+  font-size: .82rem;
+  font-weight: 650;
+  color: var(--home-link);
+}
+
+.home-text-link:hover,
+.companion-diary:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.home-empty {
+  padding-block: 12px;
+  color: var(--home-muted);
+  font-size: .9rem;
+  line-height: 1.7;
+}
+
+.companion-card,
+.home-note-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 10px;
+  border-top: 1px solid var(--color-border);
+}
+
+.companion-detail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.companion-detail:hover strong {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.companion-photo {
+  flex: 0 0 49px;
+  height: 49px;
+  border-radius: 18px;
+  font-size: 1.55rem;
+}
+
+.companion-info {
+  display: grid;
+  min-width: 0;
+  gap: 3px;
+}
+
+.companion-info strong,
+.home-note-list strong {
+  color: var(--home-ink);
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.companion-info span,
+.home-note-list p {
+  color: var(--home-muted);
+  font-size: .8rem;
+}
+
+.home-note-list li {
+  justify-content: start;
+  align-items: baseline;
+}
+
+.home-note-dot {
+  flex: 0 0 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #ba7851;
+}
+
+.home-note-list p { margin-top: 3px; }
+
+.owner-home a:focus-visible {
+  outline: 2px solid var(--home-link);
+  outline-offset: 4px;
+}
+
+@media (max-width: 740px) {
+  .owner-home { gap: 16px; }
+  .home-welcome { min-height: 198px; grid-template-columns: minmax(0, 1fr) minmax(95px, .46fr); border-radius: 23px; padding: 19px; }
+  .home-welcome-copy h1 { font-size: clamp(1.55rem, 5.8vw, 2.6rem); }
+  .home-welcome-copy p { font-size: .84rem; }
+  .home-primary-link { margin-top: 16px; }
+  .keepsake-behind { display: none; }
+  .home-sections { grid-template-columns: 1fr; gap: 16px; }
+}
+
+@media (max-width: 340px) {
+  .home-welcome { grid-template-columns: 1fr; }
+  .home-keepsake { display: none; }
+  .companion-diary i { display: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .home-primary-link { transition: none; }
+}
+</style>

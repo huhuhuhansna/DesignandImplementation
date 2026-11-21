@@ -10,19 +10,20 @@ from app.models.vaccine_record import VaccineRecord
 from app.models.medical_record import MedicalRecord
 from app.models.reminder import Reminder
 from app.models.user import User
-from app.rbac.permission import check_pet
-from app.schemas.consultation import OperationLogOut, PetTimelineItemOut
+from app.rbac.permission import can_access_medical, check_pet
+from app.schemas.consultation import OperationLogOut, OperationLogPage, PetTimelineItemOut
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/logs", tags=["日志与时间轴"])
 
 
-@router.get("/operations", response_model=list[OperationLogOut])
+@router.get("/operations", response_model=list[OperationLogOut] | OperationLogPage)
 def get_operation_logs(
     pet_id: int = Query(None, description="宠物ID，不指定则查看全部"),
     action: str = Query(None, description="操作类型"),
     page: int = Query(1, ge=1),
     page_size: int = Query(20, ge=1, le=100),
+    include_total: bool = False,
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
@@ -39,20 +40,19 @@ def get_operation_logs(
             doctor_pets = db.query(Pet.id).filter(Pet.doctor_id == user.id).all()
             user_pet_ids.extend([p[0] for p in doctor_pets])
         query = query.filter(OperationLog.pet_id.in_(user_pet_ids))
-    elif pet_id:
-        # admin 指定宠物ID
+    if pet_id is not None:
         query = query.filter(OperationLog.pet_id == pet_id)
 
     if action:
         query = query.filter(OperationLog.action == action)
 
     # 分页
-    total = query.count()
-    logs = query.order_by(OperationLog.create_time.desc()).offset(
+    total = query.count() if include_total else None
+    logs = query.order_by(OperationLog.create_time.desc(), OperationLog.id.desc()).offset(
         (page - 1) * page_size
     ).limit(page_size).all()
 
-    return logs
+    return {"items": logs, "total": total} if include_total else logs
 
 
 @router.get("/timeline/{pet_id}", response_model=list[PetTimelineItemOut])
@@ -89,6 +89,8 @@ def get_pet_timeline(
     # 2. 病历记录
     medicals = db.query(MedicalRecord).filter(MedicalRecord.pet_id == pet_id).all()
     for med in medicals:
+        if not can_access_medical(user, med, pet):
+            continue
         diagnosis = med.diagnosis or med.symptom or "就诊记录"
         timeline.append(
             PetTimelineItemOut(

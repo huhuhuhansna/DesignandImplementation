@@ -1,6 +1,11 @@
+import logging
+from urllib.parse import urlsplit
+
 import httpx
 
-from app.config import OLLAMA_MODEL, OLLAMA_URL
+from app.config import LOCAL_AI_CHAT_URL, LOCAL_AI_MODEL, OLLAMA_MODEL, OLLAMA_URL
+
+logger = logging.getLogger(__name__)
 
 # 所有回答最后都要带这句，防止用户把模型输出当成诊断
 DISCLAIMER = (
@@ -12,7 +17,7 @@ SYSTEM_ROLE = "你是一名宠物护理科普助手，只讲通用养护常识�
 
 
 def _call_ollama(prompt: str, timeout: float = 120.0) -> dict:
-    """统一调本地 ollama，返回 {ok, answer} 结构"""
+    """调本地模型，返回 {ok, answer} 结构。"""
     payload = {
         "model": OLLAMA_MODEL,
         "prompt": prompt,
@@ -21,20 +26,34 @@ def _call_ollama(prompt: str, timeout: float = 120.0) -> dict:
         "options": {"temperature": 0.3, "num_predict": 400},
     }
     try:
-        with httpx.Client(timeout=timeout) as client:
-            resp = client.post(OLLAMA_URL, json=payload)
-            resp.raise_for_status()
-            data = resp.json()
-            text = data.get("response", "").strip()
+        with httpx.Client(timeout=timeout, trust_env=False) as client:
+            if LOCAL_AI_CHAT_URL:
+                endpoint = urlsplit(LOCAL_AI_CHAT_URL)
+                if endpoint.scheme not in ("http", "https") or endpoint.hostname not in ("localhost", "127.0.0.1", "::1"):
+                    raise ValueError("LOCAL_AI_CHAT_URL must reference a local inference server")
+                response = client.post(LOCAL_AI_CHAT_URL, json={
+                    "model": LOCAL_AI_MODEL,
+                    "messages": [{"role": "system", "content": SYSTEM_ROLE}, {"role": "user", "content": prompt}],
+                    "stream": False,
+                    "temperature": 0.3,
+                    "max_tokens": 300,
+                })
+                response.raise_for_status()
+                text = (response.json()["choices"][0]["message"].get("content") or "").strip()
+            else:
+                response = client.post(OLLAMA_URL, json=payload)
+                response.raise_for_status()
+                text = response.json().get("response", "").strip()
             if not text:
                 return {"ok": False, "answer": "模型没有返回内容，请稍后再试。" + DISCLAIMER}
             return {"ok": True, "answer": text + DISCLAIMER}
     except httpx.ConnectError:
-        return {"ok": False, "answer": "本地 Ollama 服务没有启动，请先运行 ollama serve。" + DISCLAIMER}
+        return {"ok": False, "answer": "本地问答服务暂时没有连接上。"}
     except httpx.TimeoutException:
-        return {"ok": False, "answer": "模型响应超时，电脑配置一般的话，问题问短一点。" + DISCLAIMER}
-    except Exception as e:
-        return {"ok": False, "answer": f"AI 服务调用出错：{e}" + DISCLAIMER}
+        return {"ok": False, "answer": "本地问答响应超时，请稍后再试。"}
+    except (httpx.HTTPError, ValueError, TypeError, KeyError, IndexError, AttributeError) as exc:
+        logger.warning("Local AI request failed (%s)", type(exc).__name__)
+        return {"ok": False, "answer": "本地问答服务暂时不可用。"}
 
 
 # 1. 病历摘要
@@ -52,7 +71,7 @@ def medical_summary(record_text: str) -> dict:
 
 
 # 2. 宠物健康问答
-def health_qa(question: str, pet_type: str = "猫") -> dict:
+def health_qa(question: str, pet_type: str = "猫", *, timeout: float = 120.0) -> dict:
     prompt = f"""{SYSTEM_ROLE}
 
 宠物类型：{pet_type}
@@ -62,7 +81,7 @@ def health_qa(question: str, pet_type: str = "猫") -> dict:
 急症处理或者可能危及生命的情况，提醒尽快送医，不要给具体药品和剂量。
 
 回答："""
-    return _call_ollama(prompt)
+    return _call_ollama(prompt, timeout=timeout)
 
 
 # 3. 疫苗和日常养护建议

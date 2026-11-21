@@ -1,8 +1,17 @@
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.database import get_db
+from app.models.care import CareTask
+from app.models.medical_record import MedicalRecord
+from app.models.notice import Notice
+from app.models.operation_log import OperationLog
+from app.models.pet import Pet
+from app.models.reminder import Reminder
 from app.models.user import User
+from app.models.vaccine_record import VaccineRecord
 from app.rbac.permission import require_role
 from app.schemas.user import (
     ChangePwdIn,
@@ -198,8 +207,24 @@ def delete_user(
         raise HTTPException(status_code=404, detail="用户不存在")
     if u.id == admin.id:
         raise HTTPException(status_code=400, detail="不能删除自己的账号")
-    db.delete(u)
-    db.commit()
+    conflict = "账号仍关联业务记录，请停用该账号以保留历史记录"
+    related = (
+        db.query(Pet.id).filter(or_(Pet.owner_id == uid, Pet.doctor_id == uid)),
+        db.query(Notice.id).filter(Notice.publisher_id == uid),
+        db.query(MedicalRecord.id).filter(MedicalRecord.doctor_id == uid),
+        db.query(VaccineRecord.id).filter(VaccineRecord.operator_id == uid),
+        db.query(Reminder.id).filter(Reminder.user_id == uid),
+        db.query(CareTask.id).filter(CareTask.doctor_id == uid),
+        db.query(OperationLog.id).filter(OperationLog.user_id == uid),
+    )
+    if any(query.first() for query in related):
+        raise HTTPException(status_code=409, detail=conflict)
+    try:
+        db.delete(u)
+        db.commit()
+    except IntegrityError as error:
+        db.rollback()
+        raise HTTPException(status_code=409, detail=conflict) from error
     return {"msg": "已删除"}
 
 

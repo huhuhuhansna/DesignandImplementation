@@ -9,10 +9,21 @@
 
 USE pet_health_system;
 
-SET FOREIGN_KEY_CHECKS = 0;
+-- 兼容尚未启动过后端的演示库及已存在旧版外键的操作日志表。
+SET @clear_operation_logs = IF(
+  EXISTS (SELECT 1 FROM information_schema.tables
+          WHERE table_schema = DATABASE() AND table_name = 'operation_log'),
+  'DELETE FROM operation_log',
+  'DO 0'
+);
+PREPARE clear_operation_logs FROM @clear_operation_logs;
+EXECUTE clear_operation_logs;
+DEALLOCATE PREPARE clear_operation_logs;
+
 DELETE FROM `reminder`;
 DELETE FROM `medical_record`;
 DELETE FROM `vaccine_record`;
+-- 保留外键检查，使已有的成长记录、诊后任务、接诊码和形象配置一并级联清理。
 DELETE FROM `pet`;
 DELETE FROM `notice`;
 ALTER TABLE `pet` AUTO_INCREMENT = 1;
@@ -21,7 +32,6 @@ ALTER TABLE `medical_record` AUTO_INCREMENT = 1;
 ALTER TABLE `reminder` AUTO_INCREMENT = 1;
 ALTER TABLE `notice` AUTO_INCREMENT = 1;
 DELETE FROM `sys_user` WHERE `username` = 'owner02';
-SET FOREIGN_KEY_CHECKS = 1;
 
 -- 第二个主人，用来演示数据隔离（owner01 看不到 owner02 的宠物）
 -- owner02 / 123456

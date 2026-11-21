@@ -9,6 +9,7 @@ from sqlalchemy.orm import Session
 
 from app.config import MAX_PHOTO_BYTES, MAX_PHOTO_MB
 from app.database import get_db
+from app.models.care import WeightRecord
 from app.models.pet import Pet
 from app.models.user import User
 from app.models.vaccine_record import VaccineRecord
@@ -33,10 +34,11 @@ def _doctor_names(db: Session) -> dict:
     return {u.id: (u.real_name or u.username) for u in db.query(User).all()}
 
 
-def _to_out(pet: Pet, names: dict, vac_info: dict = None) -> dict:
+def _to_out(pet: Pet, names: dict, vac_info: dict = None, *, weight_tracked: bool = False) -> dict:
     d = PetOut.model_validate(pet).model_dump()
     d["doctor_name"] = names.get(pet.doctor_id)
     d["owner_name"] = names.get(pet.owner_id)
+    d["weight_tracked"] = weight_tracked
     if vac_info and pet.id in vac_info:
         d["vaccine_count"] = vac_info[pet.id]["count"]
         d["next_vaccine_date"] = vac_info[pet.id]["next_date"]
@@ -55,7 +57,14 @@ def pet_list(db: Session = Depends(get_db), user: User = Depends(get_current_use
     # 批量查询疫苗记录，避免 N+1
     pet_ids = [p.id for p in pets]
     vac_info = {}
+    tracked_pet_ids = set()
     if pet_ids:
+        tracked_pet_ids = {
+            pet_id
+            for (pet_id,) in db.query(WeightRecord.pet_id)
+            .filter(WeightRecord.pet_id.in_(pet_ids))
+            .distinct()
+        }
         vac_rows = (
             db.query(
                 VaccineRecord.pet_id,
@@ -72,7 +81,7 @@ def pet_list(db: Session = Depends(get_db), user: User = Depends(get_current_use
                 "next_date": next_date.isoformat() if next_date else None,
             }
 
-    return [_to_out(p, names, vac_info) for p in pets]
+    return [_to_out(p, names, vac_info, weight_tracked=p.id in tracked_pet_ids) for p in pets]
 
 
 @router.get("/{pet_id}", response_model=PetOut)
@@ -97,7 +106,8 @@ def pet_detail(pet_id: int, db: Session = Depends(get_db), user: User = Depends(
             "next_date": next_date.isoformat() if next_date else None,
         }
 
-    return _to_out(pet, _doctor_names(db), vac_info)
+    weight_tracked = db.query(WeightRecord.id).filter(WeightRecord.pet_id == pet_id).first() is not None
+    return _to_out(pet, _doctor_names(db), vac_info, weight_tracked=weight_tracked)
 
 
 @router.post("")
@@ -120,11 +130,15 @@ def pet_update(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    pet = db.query(Pet).filter(Pet.id == pet_id).first()
+    pet = db.get(Pet, pet_id, with_for_update=True)
     check_pet(user, pet)
     if user.role == "owner" and pet.owner_id != user.id:
         raise HTTPException(status_code=403, detail="无权修改")
-    for k, v in data.model_dump().items():
+    fields = data.model_dump()
+    tracked = db.query(WeightRecord.id).filter(WeightRecord.pet_id == pet_id).with_for_update().first()
+    if tracked:
+        fields.pop("weight")
+    for k, v in fields.items():
         setattr(pet, k, v)
     db.commit()
     return {"msg": "修改成功"}

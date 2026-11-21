@@ -7,8 +7,9 @@ from app.models.pet import Pet
 from app.models.user import User
 from app.models.vaccine_record import VaccineRecord
 from app.rbac.permission import can_access_medical, check_pet
-from app.schemas.ai import AskIn, SummaryIn, VaccineAdviceIn
-from app.services import ollama_ai
+from app.schemas.ai import AskIn, CompanionIn, CompanionOut, SummaryIn, VaccineAdviceIn
+from app.services import companion, ollama_ai
+from app.api.care import care_today
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/ai", tags=["AI辅助"])
@@ -46,7 +47,21 @@ def ask(data: AskIn, user: User = Depends(get_current_user)):
         raise HTTPException(status_code=400, detail="问题不能为空")
     if len(data.question) > 500:
         raise HTTPException(status_code=400, detail="问题太长，最多500字")
-    return ollama_ai.health_qa(data.question, data.pet_type or "猫")
+    species = data.pet_type or "猫"
+    if urgent := companion.urgent_guide(data.question):
+        return {"ok": True, "answer": urgent}
+    result = ollama_ai.health_qa(data.question, species)
+    if not result["ok"] and (guide := companion.everyday_guide(data.question, species)):
+        return {"ok": True, "answer": guide}
+    return result
+
+
+@router.post("/companion", response_model=CompanionOut)
+def ask_companion(data: CompanionIn, db: Session = Depends(get_db), user: User = Depends(get_current_user)):
+    pet = check_pet(user, db.get(Pet, data.pet_id))
+    if user.role != "owner" or pet.owner_id != user.id:
+        raise HTTPException(status_code=403, detail="请为自己的宠物提问")
+    return companion.respond(data, pet, db, care_today())
 
 
 # 疫苗养护建议：把这只宠物打过的疫苗给模型参考

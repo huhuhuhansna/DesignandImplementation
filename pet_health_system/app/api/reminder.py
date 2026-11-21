@@ -13,7 +13,7 @@ from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/reminder", tags=["提醒"])
 
-VALID_TYPES = ("vaccine", "checkup", "other")
+VALID_TYPES = ("vaccine", "checkup", "deworm", "other")
 
 
 def _pet_names(db: Session) -> dict:
@@ -44,16 +44,10 @@ def my_reminders(
 # 首页角标用：今天及以前还没读的条数
 @router.get("/today")
 def today_count(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    n = (
-        db.query(Reminder)
-        .filter(
-            Reminder.user_id == user.id,
-            Reminder.status == 0,
-            Reminder.remind_date <= date.today(),
-        )
-        .count()
-    )
-    return {"count": n}
+    due = db.query(Reminder).filter(Reminder.status == 0, Reminder.remind_date <= date.today())
+    if user.role != "admin":
+        due = due.filter(Reminder.user_id == user.id)
+    return {"count": due.count()}
 
 
 # 可以新建提醒的宠物：按角色可见范围来，避免给别人的宠物建提醒
@@ -100,9 +94,10 @@ def mark_read(rid: int, db: Session = Depends(get_db), user: User = Depends(get_
 
 @router.put("/read-all")
 def read_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    db.query(Reminder).filter(
-        Reminder.user_id == user.id, Reminder.status == 0
-    ).update({"status": 1})
+    unread = db.query(Reminder).filter(Reminder.status == 0)
+    if user.role != "admin":
+        unread = unread.filter(Reminder.user_id == user.id)
+    unread.update({"status": 1})
     db.commit()
     return {"msg": "全部已读"}
 

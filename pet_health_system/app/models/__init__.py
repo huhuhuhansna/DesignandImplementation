@@ -7,6 +7,7 @@ from app.models.notice import Notice
 from app.models.consultation import ConsultationCode
 from app.models.avatar import PetAvatarConfig
 from app.models.operation_log import OperationLog
+from app.models.care import CareCheckin, CareTask, WeightRecord
 
 __all__ = [
     "User",
@@ -18,4 +19,7 @@ __all__ = [
     "ConsultationCode",
     "PetAvatarConfig",
     "OperationLog",
+    "WeightRecord",
+    "CareTask",
+    "CareCheckin",
 ]

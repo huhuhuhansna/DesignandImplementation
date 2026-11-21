@@ -23,7 +23,7 @@ const routes = [
           title: '首页',
           menu: true,
           icon: 'fa-solid fa-chart-pie',
-          rolesMap: { owner: '我的首页', doctor: '接诊工作台', admin: '运营总览' }
+          rolesMap: { owner: '小窝', doctor: '接诊工作台', admin: '运营总览' }
         }
       },
 
@@ -35,13 +35,21 @@ const routes = [
           title: '宠物档案',
           menu: true,
           icon: 'fa-solid fa-paw',
-          rolesMap: { owner: '我的宠物档案', doctor: '接诊客户', admin: '宠物档案管理' }
+          rolesMap: { owner: '我的宠物', doctor: '接诊客户', admin: '宠物档案管理' }
         }
       },
       {
         path: 'pets/:id',
         component: () => import('../views/PetList.vue'),
         meta: { title: '宠物详情', menu: false }
+      },
+      {
+        path: 'care',
+        component: () => import('../views/Care.vue'),
+        meta: {
+          title: '成长与诊后管理', menu: true, icon: 'fa-solid fa-heart-pulse',
+          rolesMap: { owner: '健康日记' }
+        }
       },
 
       // ===== 疫苗/驱虫 =====
@@ -76,7 +84,7 @@ const routes = [
           title: '提醒中心',
           menu: true,
           icon: 'fa-solid fa-bell',
-          rolesMap: { owner: '我的提醒', doctor: '今日待办', admin: '全站提醒' }
+          rolesMap: { owner: '小提醒', doctor: '今日待办', admin: '全站提醒' }
         }
       },
 

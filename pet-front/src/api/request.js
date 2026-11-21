@@ -23,8 +23,13 @@ request.interceptors.request.use(config => {
 request.interceptors.response.use(
   res => res.data,
   err => {
-    const msg = err.response?.data?.detail || '请求失败'
-    ElMessage.error(msg)
+    const detail = err.response?.data?.detail
+    if (!axios.isCancel(err)) {
+      const msg = typeof detail === 'string'
+        ? detail
+        : (Array.isArray(detail) ? '填写内容有误，请检查后再试' : '请求失败，请稍后再试')
+      if (!err.config?.silentError) ElMessage.error(msg)
+    }
     if (err.response?.status === 401) {
       localStorage.removeItem('token')
       localStorage.removeItem('user')

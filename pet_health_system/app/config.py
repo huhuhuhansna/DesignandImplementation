@@ -16,6 +16,8 @@ JWT_EXPIRE_MINUTES = int(os.getenv("JWT_EXPIRE_MINUTES", "1440"))
 
 OLLAMA_URL = os.getenv("OLLAMA_URL", "http://localhost:11434/api/generate")
 OLLAMA_MODEL = os.getenv("OLLAMA_MODEL", "qwen:1.8b")
+LOCAL_AI_CHAT_URL = os.getenv("LOCAL_AI_CHAT_URL", "")
+LOCAL_AI_MODEL = os.getenv("LOCAL_AI_MODEL", "qwen2.5-local")
 
 # 允许的前端地址，逗号分隔；便携版同源访问用不到跨域
 CORS_ORIGINS = [

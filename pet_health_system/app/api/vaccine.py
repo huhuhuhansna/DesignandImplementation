@@ -19,14 +19,16 @@ router = APIRouter(prefix="/api/vaccine", tags=["疫苗记录"])
 REMIND_AHEAD_DAYS = 3
 
 
-def _sync_reminder(db: Session, rec: VaccineRecord, pet: Pet):
-    """登记或修改疫苗后，把对应的手动提醒同步成最新日期"""
+def _remove_linked_reminders(db: Session, record_id: int):
     db.query(Reminder).filter(
-        Reminder.source == "manual",
-        Reminder.source_id == rec.id,
+        Reminder.source_id == record_id,
         Reminder.type == "vaccine",
     ).delete(synchronize_session=False)
 
+
+def _sync_reminder(db: Session, rec: VaccineRecord, pet: Pet):
+    """接种计划改期时清除旧提醒，再按新日期生成提醒。"""
+    _remove_linked_reminders(db, rec.id)
     if not rec.next_date:
         return
     db.add(
@@ -34,7 +36,7 @@ def _sync_reminder(db: Session, rec: VaccineRecord, pet: Pet):
             pet_id=pet.id,
             user_id=pet.owner_id,
             type="vaccine",
-            title=f"{pet.name} 的 {rec.vaccine_name} 快到期了",
+            title=f"{pet.name} 的 {rec.vaccine_name} 快到期了"[:100],
             content=f"下次接种日期 {rec.next_date}，别忘了。",
             remind_date=rec.next_date - timedelta(days=REMIND_AHEAD_DAYS),
             source="manual",
@@ -102,10 +104,12 @@ def update_record(
     if user.role == "owner" and pet.owner_id != user.id:
         raise HTTPException(status_code=403, detail="无权修改")
 
+    schedule_changed = rec.next_date != data.next_date or rec.vaccine_name != data.vaccine_name
     for k, v in data.model_dump().items():
         if k != "pet_id":  # 不允许把记录挪到别的宠物名下
             setattr(rec, k, v)
-    _sync_reminder(db, rec, pet)
+    if schedule_changed:
+        _sync_reminder(db, rec, pet)
     db.commit()
 
     # 记录操作日志
@@ -147,7 +151,7 @@ def delete_record(rec_id: int, db: Session = Depends(get_db), user: User = Depen
     )
 
     # 记录没了，提示这条记录的提醒也一起删
-    db.query(Reminder).filter(Reminder.source_id == rec.id).delete(synchronize_session=False)
+    _remove_linked_reminders(db, rec.id)
     db.delete(rec)
     db.commit()
     return {"msg": "删除成功"}

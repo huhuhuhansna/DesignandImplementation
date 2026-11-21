@@ -12,7 +12,7 @@ class ConsultationCode(Base):
     id = Column(Integer, primary_key=True, autoincrement=True)
     pet_id = Column(Integer, ForeignKey("pet.id", ondelete="CASCADE"), nullable=False)
     code = Column(String(20), unique=True, nullable=False)  # 6位数字或字母
-    used_by = Column(Integer, ForeignKey("sys_user.id"))  # 被谁使用过
+    used_by = Column(Integer, ForeignKey("sys_user.id", ondelete="SET NULL"))  # 被谁使用过
     used_time = Column(DateTime)  # 使用时间
     expires_at = Column(DateTime, nullable=False)  # 过期时间，生成后30分钟
     create_time = Column(DateTime, server_default=func.now())
@@ -25,4 +25,4 @@ class ConsultationCode(Base):
 
     def is_valid(self) -> bool:
         """检查是否还有效：未使用 且 未过期"""
-        return self.used_by is None and datetime.utcnow() < self.expires_at
+        return self.used_time is None and self.used_by is None and datetime.utcnow() < self.expires_at

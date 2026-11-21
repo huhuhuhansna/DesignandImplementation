@@ -104,6 +104,20 @@ def test_admin_cannot_disable_self(client, admin):
     assert r.status_code == 400
 
 
+def test_admin_cannot_delete_linked_users(client, admin, owner):
+    doctor = client.post(
+        "/api/auth/users", json={"username": "doclink", "password": "123456", "role": "doctor"}, headers=admin
+    ).json()["id"]
+    pid = client.post("/api/pet", json={"name": "已有诊疗关系", "doctor_id": doctor}, headers=owner).json()["id"]
+    owner_id = client.get("/api/auth/me", headers=owner).json()["id"]
+    for uid in (owner_id, doctor):
+        response = client.delete(f"/api/auth/users/{uid}", headers=admin)
+        assert response.status_code == 409
+        assert "停用" in response.json()["detail"]
+    pet = client.get(f"/api/pet/{pid}", headers=owner).json()
+    assert pet["doctor_id"] == doctor
+
+
 def test_doctors_list(client, owner):
     r = client.get("/api/auth/doctors", headers=owner)
     assert r.status_code == 200

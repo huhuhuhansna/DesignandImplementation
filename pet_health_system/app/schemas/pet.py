@@ -25,3 +25,4 @@ class PetOut(PetIn):
     owner_name: Optional[str] = None
     vaccine_count: int = 0
     next_vaccine_date: Optional[str] = None
+    weight_tracked: bool = False

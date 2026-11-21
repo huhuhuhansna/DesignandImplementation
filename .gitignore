@@ -44,3 +44,5 @@ deploy/portable/python/
 *.swp
 .DS_Store
 Thumbs.db
+
+.runtime/

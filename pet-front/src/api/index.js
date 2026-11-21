@@ -36,6 +36,14 @@ export const addVaccine = data => request.post('/api/vaccine', data)
 export const updateVaccine = (id, data) => request.put(`/api/vaccine/${id}`, data)
 export const deleteVaccine = id => request.delete(`/api/vaccine/${id}`)
 
+// 成长与诊后管理
+export const getCarePets = () => request.get('/api/care/pets')
+export const getCareOverview = id => request.get(`/api/care/${id}`)
+export const addWeightRecord = (id, data) => request.post(`/api/care/${id}/weights`, data)
+export const createCareTask = (id, data) => request.post(`/api/care/${id}/tasks`, data)
+export const checkInCareTask = (id, data) => request.post(`/api/care/tasks/${id}/checkin`, data)
+export const reviewCareTask = (id, data) => request.post(`/api/care/tasks/${id}/review`, data)
+
 // 病历
 export const getMedicals = petId => request.get(`/api/medical/pet/${petId}`)
 export const addMedical = data => request.post('/api/medical', data)

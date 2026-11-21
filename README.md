@@ -80,27 +80,27 @@ pet-front/
 ## 🚀 快速开始（3 步）
 
 ### 1. 数据库初始化
+
+全新 MySQL 库使用 `pet_health_system/init.sql` 初始化，按需导入 `demo_data.sql`。已安装的旧库仅在缺少 `pet.doctor_assigned_time` 时按 v2 迁移说明升级，已有 v2 库可直接启动新版后端。
+
+### 2. 构建前端
 ```bash
-cd pet_health_system
-# 如果是第一次启动，SQLAlchemy 会自动创建表
-# 或手动执行：mysql -u root -p < migration_v2.sql
+cd pet-front
+npm ci
+npm run build:serve  # 构建到后端的 frontend_dist
+# 或 npm run dev  # 开发模式（5173 端口）
 ```
 
-### 2. 启动后端
+### 3. 启动后端
 ```bash
 cd pet_health_system
 source venv/Scripts/activate
-python main.py
-# 访问 http://localhost:8000/docs 查看 API
+python -m uvicorn main:app --host 127.0.0.1 --port 8000
 ```
 
-### 3. 启动前端（可选，后端已托管）
-```bash
-cd pet-front
-npm install three@r128
-npm run build  # 生产构建
-# 或 npm run dev  # 开发模式（5173 端口）
-```
+主人登录后可从底部打开「健康日记」，也可以从「我的宠物」进入某一只宠物的日记。体重和诊后反馈都会记到当前宠物名下；只有新伙伴才需要使用「添加宠物」。医生接诊后可从「成长与诊后管理」开具任务和审核反馈。升级已迁移到 v2 的数据库时，后端启动会自动创建相关新表。
+
+主人端右下角常驻宠物助手。打开「我的宠物 → 看档案 → 3D 桌宠形象」可上传照片、预览并保存。照片用于定制三维模板的脸部和毛色，浏览器不支持 WebGL 时会显示照片或物种图标。助手能直接查当前宠物的体重、接种日期、就诊和照护安排。开放式问答沿用本地 Ollama 环境变量，也可用 `LOCAL_AI_CHAT_URL` 指向本机的 OpenAI 兼容聊天服务，并通过 `LOCAL_AI_MODEL` 指定模型。模型未启动时仍可查询档案和常见养护问题。
 
 ---
 
