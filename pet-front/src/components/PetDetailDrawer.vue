@@ -143,7 +143,7 @@
           aria-controls="pet-avatar-editor"
           @click="showAvatar = !showAvatar"
         >
-          <span><i class="fa-solid fa-paw" aria-hidden="true" /> 3D 桌宠形象</span>
+          <span><i class="fa-solid fa-paw" aria-hidden="true" /> 宠物形象</span>
           <i :class="showAvatar ? 'fa-solid fa-chevron-up' : 'fa-solid fa-chevron-down'" aria-hidden="true" />
         </button>
         <div v-show="showAvatar" id="pet-avatar-editor" class="owner-avatar-body">
@@ -155,14 +155,13 @@
           >
             <el-button size="small" round :loading="uploadingPhoto">{{ pet.photo ? '换一张照片' : '上传宠物照片' }}</el-button>
           </el-upload>
-          <Pet3DAvatar
-            v-if="showAvatar && localVisible"
+          <CompanionAvatar
+            v-if="showAvatar"
             :key="pet.id"
-            :pet-id="pet.id"
+            type="species"
+            :species="pet.species"
+            :photo="pet.photo"
             :pet-name="pet.name"
-            :pet-species="pet.species"
-            :pet-photo="pet.photo"
-            editable
           />
         </div>
       </section>
@@ -326,7 +325,7 @@ import {
 import { useUserStore } from '../store/user'
 import { todayStr } from '../utils/date'
 
-const Pet3DAvatar = defineAsyncComponent(() => import('./Pet3DAvatar.vue'))
+const CompanionAvatar = defineAsyncComponent(() => import('./CompanionAvatar.vue'))
 
 const props = defineProps({
   visible: { type: Boolean, default: false },

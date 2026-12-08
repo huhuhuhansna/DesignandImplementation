@@ -12,12 +12,7 @@
       <el-form :model="filters" inline class="filters">
         <el-form-item label="操作类型">
           <el-select v-model="filters.action" clearable placeholder="全部">
-            <el-option label="授权生成" value="auth_generate" />
-            <el-option label="授权使用" value="auth_use" />
-            <el-option label="病历创建" value="medical_create" />
-            <el-option label="疫苗记录" value="vaccine_create" />
-            <el-option label="疫苗修改" value="vaccine_update" />
-            <el-option label="疫苗删除" value="vaccine_delete" />
+            <el-option v-for="(label, action) in actionLabels" :key="action" :label="label" :value="action" />
           </el-select>
         </el-form-item>
 
@@ -44,11 +39,15 @@
         <el-table-column prop="create_time" label="时间" width="180" />
         <el-table-column prop="action" label="操作" width="120">
           <template #default="{ row }">
-            <el-tag :type="getActionType(row.action)">{{ row.action }}</el-tag>
+            <el-tag :type="getActionType(row.action)">{{ actionLabels[row.action] || row.action }}</el-tag>
           </template>
         </el-table-column>
-        <el-table-column prop="resource_type" label="资源类型" width="120" />
-        <el-table-column prop="pet_id" label="宠物ID" width="80" />
+        <el-table-column label="资源类型" width="120">
+          <template #default="{ row }">{{ resourceLabels[row.resource_type] || row.resource_type }}</template>
+        </el-table-column>
+        <el-table-column label="宠物" min-width="110">
+          <template #default="{ row }">{{ petLabel(row.pet_id) }}</template>
+        </el-table-column>
         <el-table-column prop="status" label="状态" width="80">
           <template #default="{ row }">
             <el-tag :type="row.status === 'success' ? 'success' : 'danger'">
@@ -83,10 +82,13 @@
             {{ selectedLog.create_time }}
           </el-form-item>
           <el-form-item label="操作类型">
-            {{ selectedLog.action }}
+            {{ actionLabels[selectedLog.action] || selectedLog.action }}
           </el-form-item>
           <el-form-item label="资源类型">
-            {{ selectedLog.resource_type }}
+            {{ resourceLabels[selectedLog.resource_type] || selectedLog.resource_type }}
+          </el-form-item>
+          <el-form-item label="宠物">
+            {{ petLabel(selectedLog.pet_id) }}
           </el-form-item>
           <el-form-item label="状态">
             <el-tag :type="selectedLog.status === 'success' ? 'success' : 'danger'">
@@ -111,7 +113,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted } from 'vue'
+import { computed, ref, onMounted } from 'vue'
 import { getPets } from '../api'
 import request from '../api/request'
 
@@ -139,6 +141,21 @@ const filters = ref<{ action: string; pet_id: number | '' }>({
 })
 
 const petOptions = ref<Array<{ id: number; name: string }>>([])
+const petNames = computed(() => new Map(petOptions.value.map(pet => [pet.id, pet.name])))
+const petLabel = (id?: number) => id ? (petNames.value.get(id) || `档案 #${id}`) : '—'
+const actionLabels: Record<string, string> = {
+  auth_generate: '授权生成',
+  auth_use: '授权使用',
+  medical_create: '病历创建',
+  vaccine_create: '疫苗记录',
+  vaccine_update: '疫苗修改',
+  vaccine_delete: '疫苗删除',
+}
+const resourceLabels: Record<string, string> = {
+  consultation_code: '接诊码',
+  medical_record: '病历',
+  vaccine_record: '疫苗',
+}
 const selectedLog = ref<OperationLog | null>(null)
 const detailsVisible = ref(false)
 let requestNumber = 0
@@ -239,6 +256,10 @@ onMounted(() => {
 
 .filters {
   margin-bottom: 1rem;
+}
+
+.filters :deep(.el-select) {
+  width: 8.5rem;
 }
 
 :deep(.el-table) {

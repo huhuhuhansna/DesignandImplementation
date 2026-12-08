@@ -58,7 +58,7 @@
     <!-- ========== 主内容区 ========== -->
     <div
       class="flex flex-col min-w-0"
-      :class="store.isOwner ? 'owner-shell' : 'flex-1'"
+      :class="store.isOwner ? ['owner-shell', { 'owner-shell-assistant': activePath === '/assistant' }] : 'flex-1'"
     >
       <!-- 顶栏 -->
       <header
@@ -182,7 +182,12 @@
         <router-view :key="$route.fullPath" />
       </main>
 
-      <PetCompanion v-if="store.isOwner && store.user?.id" :key="store.user.id" :owner-id="store.user.id" />
+      <PetCompanion
+        v-if="store.isOwner && store.user?.id"
+        v-show="activePath !== '/assistant'"
+        :key="store.user.id"
+        :owner-id="store.user.id"
+      />
     </div>
   </div>
 </template>
@@ -305,6 +310,11 @@ nav::-webkit-scrollbar {
   min-height: 100dvh;
   margin-inline: auto;
   background: var(--color-bg);
+}
+@media (min-width: 960px) {
+  .owner-shell-assistant {
+    --owner-shell-width: 1080px;
+  }
 }
 .owner-header {
   display: flex;

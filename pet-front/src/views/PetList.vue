@@ -275,7 +275,7 @@ onMounted(() => {
 
 .album-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(100%, 250px), 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 224px), 1fr));
   gap: clamp(14px, 2vw, 24px);
 }
 

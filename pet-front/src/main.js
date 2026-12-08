@@ -1,12 +1,8 @@
-import { createApp, watch } from 'vue'
+import { createApp } from 'vue'
 import { createPinia } from 'pinia'
 import ElementPlus from 'element-plus'
 import 'element-plus/dist/index.css'
 import zhCn from 'element-plus/es/locale/lang/zh-cn'
-import * as ElementPlusIconsVue from '@element-plus/icons-vue'
-import { FontAwesomeIcon } from '@fortawesome/vue-fontawesome'
-import { library } from '@fortawesome/fontawesome-svg-core'
-import { fas } from '@fortawesome/free-solid-svg-icons'
 
 // 引入全局样式（Tailwind + 主题变量）
 import './style.css'
@@ -16,15 +12,6 @@ import App from './App.vue'
 import router from './router'
 
 const app = createApp(App)
-
-// Font Awesome 图标库注册
-library.add(fas)
-app.component('FontAwesomeIcon', FontAwesomeIcon)
-
-// Element Plus 图标全局注册
-for (const [key, component] of Object.entries(ElementPlusIconsVue)) {
-  app.component(key, component)
-}
 
 // Pinia
 const pinia = createPinia()

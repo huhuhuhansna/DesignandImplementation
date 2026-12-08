@@ -11,6 +11,7 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.models.vaccine_record import VaccineRecord
 from app.rbac.permission import visible_pet_filter
+from app.services.vaccine_schedule import is_current_reminder
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/dashboard", tags=["统计"])
@@ -32,7 +33,7 @@ def overview(db: Session = Depends(get_db), user: User = Depends(get_current_use
         vac_count = db.query(VaccineRecord).count()
         med_count = db.query(MedicalRecord).count()
 
-    unread = db.query(Reminder).filter(Reminder.status == 0)
+    unread = db.query(Reminder).filter(Reminder.status == 0, is_current_reminder())
     if user.role != "admin":
         unread = unread.filter(Reminder.user_id == user.id)
     counts = {

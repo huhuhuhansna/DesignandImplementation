@@ -45,6 +45,12 @@ app.add_middleware(
 )
 
 
+@app.get("/health")
+def health():
+    """健康检查端点：平台托管/负载均衡器用这个判断服务是否活着。"""
+    return {"status": "ok"}
+
+
 @app.exception_handler(Exception)
 async def unhandled_exception_handler(request: Request, exc: Exception):
     """没预料到的异常统一记日志，前端拿到的还是一句人话"""

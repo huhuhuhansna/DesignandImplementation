@@ -8,6 +8,7 @@ from app.database import SessionLocal
 from app.models.pet import Pet
 from app.models.reminder import Reminder
 from app.models.vaccine_record import VaccineRecord
+from app.services.vaccine_schedule import has_newer_vaccination
 
 logger = logging.getLogger(__name__)
 
@@ -40,7 +41,7 @@ def _make_auto_reminder(db: Session, pet: Pet, rec: VaccineRecord, today: date) 
 def scan_vaccine_expire():
     """
     每天扫一遍疫苗记录：
-    - 下次接种日期在 7 天内 或 已经过期 的，生成提醒
+    - 同一宠物同名疫苗以最新接种记录为准，7 天内到期或已过期时生成提醒
     - 同一条疫苗记录只保留一条未读的自动提醒，不会天天刷屏
     """
     db: Session = SessionLocal()
@@ -48,33 +49,26 @@ def scan_vaccine_expire():
         today = date.today()
         limit = today + timedelta(days=AHEAD_DAYS)
 
+        has_unread = db.query(Reminder.id).filter(
+            Reminder.source_id == VaccineRecord.id,
+            Reminder.source == "auto",
+            Reminder.status == 0,
+        ).exists()
         rows = (
-            db.query(VaccineRecord)
+            db.query(VaccineRecord, Pet, has_unread)
+            .join(Pet, Pet.id == VaccineRecord.pet_id)
             .filter(
                 VaccineRecord.next_date.isnot(None),
                 VaccineRecord.next_date <= limit,
+                ~has_newer_vaccination(),
             )
             .all()
         )
 
         made = 0
         skipped = 0
-        for rec in rows:
-            pet = db.query(Pet).filter(Pet.id == rec.pet_id).first()
-            if not pet:
-                continue
-
-            # 已经有这条记录对应的未读提醒，就不重复生成
-            exists = (
-                db.query(Reminder)
-                .filter(
-                    Reminder.source_id == rec.id,
-                    Reminder.source == "auto",
-                    Reminder.status == 0,
-                )
-                .first()
-            )
-            if exists:
+        for rec, pet, unread in rows:
+            if unread:
                 skipped += 1
                 continue
 

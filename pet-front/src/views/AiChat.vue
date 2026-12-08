@@ -1,36 +1,26 @@
 <template>
-  <!-- 免责声明 banner -->
   <div
-    v-if="store.isDoctor"
-    class="mb-3 rounded-xl border border-[var(--color-warning)]/40 bg-[var(--color-warning)]/10 px-4 py-2.5 text-xs"
-  >
-    <i class="fa-solid fa-triangle-exclamation mr-1.5 text-[var(--color-warning)]" />
-    <span class="font-medium text-[var(--color-text)]">AI 病历摘要助手：</span>
-    <span class="text-[var(--color-text-secondary)]">输出仅作文本摘要、参考提示，<b>不具备诊断效力</b>，禁止作为确诊或用药处方依据。</span>
-  </div>
-  <div
-    v-else
     class="mb-3 rounded-xl border border-[var(--color-border)] bg-[var(--color-bg-card)] px-4 py-2 text-xs text-[var(--color-text-muted)]"
   >
     <i class="fa-solid fa-circle-info mr-1.5 text-[var(--color-primary)]" />
     AI 健康问答仅供养护参考，不能替代兽医诊断。紧急情况请及时就医。
   </div>
 
-  <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 h-[calc(100vh-160px)] min-h-[520px]">
+  <div class="qa-layout">
     <!-- 左：对话区（占 2/3） -->
-    <div class="lg:col-span-2 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-sm overflow-hidden flex flex-col">
+    <div class="qa-chat min-w-0 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-sm flex flex-col">
       <div class="flex items-center gap-2 border-b border-[var(--color-border)] px-5 py-3">
-        <div class="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-[var(--color-primary)] to-[var(--color-secondary)] text-white">
-          <i class="fa-solid fa-robot" />
+        <div class="h-9 w-9 shrink-0" aria-hidden="true">
+          <CompanionAvatar type="companion" compact />
         </div>
         <div>
-          <h3 class="text-sm font-semibold">{{ store.isDoctor ? 'AI 病历摘要助手' : 'AI 养护小助手' }}</h3>
+          <h3 class="text-sm font-semibold">通用养护问答</h3>
           <p class="text-[11px] text-[var(--color-text-muted)]">
-            {{ store.isDoctor ? '基于病历文本自动生成结构化摘要' : '基于本地大模型，回答仅供参考' }}
+            基于本地大模型
           </p>
         </div>
       </div>
-      <div class="flex-1 p-4 overflow-hidden">
+      <div class="flex-1 min-h-0 p-3 sm:p-4">
         <ChatBox
           ref="chatRef"
           :loading="loading"
@@ -41,7 +31,7 @@
     </div>
 
     <!-- 右：疫苗养护建议（占 1/3） -->
-    <div class="rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-sm p-5 overflow-auto">
+    <div class="min-w-0 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] shadow-sm p-4">
       <h3 class="mb-3 flex items-center gap-2 text-sm font-semibold">
         <i class="fa-solid fa-syringe text-[var(--color-secondary)]" />
         疫苗与养护建议
@@ -68,9 +58,7 @@
         <div class="flex items-center gap-1.5 mb-2 text-[var(--color-secondary-dark)] text-xs font-medium">
           <i class="fa-solid fa-circle-info" />生成结果
         </div>
-        <div class="whitespace-pre-wrap text-sm leading-relaxed text-[var(--color-text)]">
-          {{ advice }}
-        </div>
+        <AssistantReply class="text-sm leading-relaxed text-[var(--color-text)]" :text="advice" />
       </div>
 
       <!-- 快捷提问 -->
@@ -95,16 +83,17 @@
 import { onMounted, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { aiAsk, aiVaccineAdvice, getPets } from '../api'
-import { useUserStore } from '../store/user'
-const store = useUserStore()
 import ChatBox from '../components/ChatBox.vue'
+import AssistantReply from '../components/AssistantReply.vue'
+import CompanionAvatar from '../components/CompanionAvatar.vue'
 
 const chatRef = ref(null)
 const pets = ref([])
 const petId = ref(null)
-const petType = ref('猫')
 const vaccineName = ref('')
 const loading = ref(false)
+let history = []
+let previousPetType
 const adviceLoading = ref(false)
 const advice = ref('')
 
@@ -116,12 +105,13 @@ const quickQuestions = [
 ]
 
 async function ask({ question, petType: pt }) {
+  if (pt !== previousPetType) history = []
+  previousPetType = pt
   loading.value = true
   try {
-    const res = await aiAsk({ question, pet_type: pt })
-    if (!res.ok) {
-      chatRef.value?.appendAi('抱歉，AI 服务暂时不可用，请检查 Ollama 是否启动。')
-      return
+    const res = await aiAsk({ question, pet_type: pt, history })
+    if (res.ok) {
+      history = [...history, { question, answer: res.answer.slice(0, 1500) }].slice(-2)
     }
     chatRef.value?.appendAi(res.answer)
   } catch (e) {
@@ -132,13 +122,7 @@ async function ask({ question, petType: pt }) {
 }
 
 function quickAsk(q) {
-  if (chatRef.value) {
-    chatRef.value.question = q
-    // 触发 send 的逻辑：模拟回车
-    const ev = new KeyboardEvent('keydown', { key: 'Enter' })
-    const input = document.querySelector('.chat-box input[type="text"]')
-    input?.dispatchEvent(ev)
-  }
+  chatRef.value?.send(q)
 }
 
 async function getAdvice() {
@@ -149,7 +133,7 @@ async function getAdvice() {
       pet_id: petId.value,
       vaccine_name: vaccineName.value || null
     })
-    if (!res.ok) { ElMessage.warning('AI 服务暂时不可用'); return }
+    if (!res.ok) { ElMessage.warning(res.answer); return }
     advice.value = res.answer
   } finally {
     adviceLoading.value = false
@@ -161,3 +145,26 @@ onMounted(async () => {
   if (pets.value.length) petId.value = pets.value[0].id
 })
 </script>
+
+<style scoped>
+.qa-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.qa-chat {
+  height: clamp(18rem, calc(100dvh - 19rem), 33rem);
+}
+
+@media (min-width: 960px) {
+  .qa-layout {
+    grid-template-columns: minmax(0, 1fr) minmax(15rem, 0.4fr);
+  }
+
+  .qa-chat {
+    height: clamp(24rem, calc(100dvh - 17rem), 44rem);
+  }
+}
+</style>

@@ -1,3 +1,5 @@
+from typing import Optional
+
 from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy.orm import Session
 
@@ -98,7 +100,7 @@ def get_avatar_config(
 AVATAR_TEMPLATES = {"猫": "cat", "狗": "dog", "兔": "rabbit"}
 
 
-def _avatar_view(pet: Pet, config: PetAvatarConfig | None) -> AvatarConfigOut:
+def _avatar_view(pet: Pet, config: Optional[PetAvatarConfig]) -> AvatarConfigOut:
     if config:
         return AvatarConfigOut.model_validate(config).model_copy(update={"photo_path": pet.photo})
     return AvatarConfigOut(

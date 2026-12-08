@@ -29,8 +29,14 @@ def _pet_access(db: Session, user: User, pet_id: int, *, lock: bool = False) -> 
     return pet
 
 
-def _can_review(user: User, task: CareTask) -> bool:
-    return user.role == "admin" or (user.role == "doctor" and task.doctor_id == user.id)
+def _can_review(db: Session, user: User, task: CareTask) -> bool:
+    if user.role != "doctor":
+        return False
+    if task.doctor_id == user.id:
+        return True
+    # 医生已通过接诊范围校验，可接手旧版本由管理员开具的任务。
+    creator = db.get(User, task.doctor_id) if task.doctor_id is not None else None
+    return creator is not None and creator.role == "admin"
 
 
 @router.get("/pets", response_model=list[CarePetOut])
@@ -78,7 +84,7 @@ def overview(pet_id: int, db: Session = Depends(get_db), user: User = Depends(ge
                 "expected": (task.end_date - task.start_date).days + 1,
                 "overdue": active and task.end_date < today,
                 "can_checkin": can_checkin,
-                "can_review": active and _can_review(user, task),
+                "can_review": active and _can_review(db, user, task),
             }
         )
     return {"today": today, "weights": weights, "tasks": task_views}
@@ -123,8 +129,8 @@ def add_task(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    if user.role not in ("doctor", "admin"):
-        raise HTTPException(status_code=403, detail="仅医生或管理员可开具任务")
+    if user.role != "doctor":
+        raise HTTPException(status_code=403, detail="仅医生可开具任务")
     _pet_access(db, user, pet_id, lock=True)
     if data.end_date < care_today():
         raise HTTPException(status_code=400, detail="任务结束日期不能早于今天")
@@ -184,8 +190,8 @@ def review(
     user: User = Depends(get_current_user),
 ):
     task, _ = _task_access(db, user, task_id)
-    if not _can_review(user, task):
-        raise HTTPException(status_code=403, detail="仅开具者或管理员可审核")
+    if not _can_review(db, user, task):
+        raise HTTPException(status_code=403, detail="仅任务负责医生可复核")
 
     result = db.execute(
         update(CareTask)

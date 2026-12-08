@@ -346,3 +346,54 @@ def test_scan_ignores_far_future(client, owner):
         assert n == 0
     finally:
         db.close()
+
+
+def test_new_vaccination_replaces_old_pending_reminders(client, owner):
+    pet_id = _pet(client, owner, "加强针测试")
+    today = date.today()
+
+    def vaccinate(name, given, due):
+        response = client.post("/api/vaccine", headers=owner, json={
+            "pet_id": pet_id,
+            "vaccine_name": name,
+            "vaccinate_date": given.isoformat(),
+            "next_date": due.isoformat(),
+        })
+        assert response.status_code == 200, response.text
+        return response.json()["id"]
+
+    old_record = vaccinate("Rabies", today - timedelta(days=60), today - timedelta(days=5))
+    scan_vaccine_expire()
+    current = client.get("/api/reminder?status=0", headers=owner).json()
+    old = [row for row in current if row["pet_id"] == pet_id]
+    assert {row["source"] for row in old} == {"manual", "auto"}
+    historical_id = next(row["id"] for row in old if row["source"] == "auto")
+    assert client.put(f"/api/reminder/{historical_id}/read", headers=owner).status_code == 200
+    count_before = client.get("/api/reminder/today", headers=owner).json()["count"]
+
+    latest_record = vaccinate(" RABIES ", today, today + timedelta(days=30))
+    pet = client.get(f"/api/pet/{pet_id}", headers=owner).json()
+    listed_pet = next(row for row in client.get("/api/pet", headers=owner).json() if row["id"] == pet_id)
+    assert pet["vaccine_count"] == listed_pet["vaccine_count"] == 2
+    assert pet["next_vaccine_date"] == listed_pet["next_vaccine_date"] == (today + timedelta(days=30)).isoformat()
+    own_note = client.post("/api/reminder", headers=owner, json={
+        "pet_id": pet_id, "type": "vaccine", "title": "自建接种备忘", "remind_date": today.isoformat(),
+    })
+    assert own_note.status_code == 200
+    scan_vaccine_expire()
+
+    listed = client.get("/api/reminder", headers=owner).json()
+    pending = [row for row in listed if row["pet_id"] == pet_id and row["status"] == 0]
+    assert {row["source_id"] for row in pending} == {latest_record, None}
+    assert any(row["id"] == historical_id and row["status"] == 1 for row in listed)
+    assert client.get("/api/reminder/today", headers=owner).json()["count"] == count_before
+    assert client.get("/api/dashboard/overview", headers=owner).json()["unread_count"] == sum(
+        row["status"] == 0 for row in listed
+    )
+    for_pet = client.get(f"/api/logs/reminders/{pet_id}", headers=owner).json()["reminders"]
+    assert {row["id"] for row in for_pet} == {row["id"] for row in pending}
+
+    with SessionLocal() as db:
+        assert db.query(Reminder).filter(
+            Reminder.pet_id == pet_id, Reminder.source == "auto", Reminder.source_id == old_record
+        ).count() == 1

@@ -1,4 +1,6 @@
+import re
 from datetime import date
+from typing import Optional
 
 from sqlalchemy import select
 from sqlalchemy.orm import Session, selectinload
@@ -10,6 +12,7 @@ from app.models.reminder import Reminder
 from app.models.vaccine_record import VaccineRecord
 from app.schemas.ai import CompanionIn, CompanionLink, CompanionOut
 from app.services import ollama_ai
+from app.services.vaccine_schedule import has_newer_vaccination, is_current_reminder
 
 
 def _pet_link(label: str, path: str, pet: Pet) -> CompanionLink:
@@ -53,12 +56,9 @@ def _care(db: Session, pet: Pet, today: date) -> tuple[str, CompanionLink]:
 
 
 def _vaccine(db: Session, pet: Pet, today: date) -> tuple[str, CompanionLink]:
-    records = db.scalars(select(VaccineRecord).where(VaccineRecord.pet_id == pet.id)
+    records = db.scalars(select(VaccineRecord).where(VaccineRecord.pet_id == pet.id, ~has_newer_vaccination())
                          .order_by(VaccineRecord.vaccinate_date.desc(), VaccineRecord.id.desc())).all()
-    latest_by_name = {}
-    for record in records:
-        latest_by_name.setdefault(record.vaccine_name.strip().casefold(), record)
-    scheduled = [record for record in latest_by_name.values() if record.next_date is not None]
+    scheduled = [record for record in records if record.next_date is not None]
     upcoming = [record for record in scheduled if record.next_date >= today]
     if upcoming:
         record = min(upcoming, key=lambda row: row.next_date)
@@ -89,7 +89,7 @@ def _visit(db: Session, pet: Pet) -> tuple[str, CompanionLink]:
 
 def _reminders(db: Session, pet: Pet) -> tuple[str, CompanionLink]:
     rows = db.scalars(select(Reminder).where(Reminder.pet_id == pet.id, Reminder.user_id == pet.owner_id,
-                                            Reminder.status == 0)
+                                            Reminder.status == 0, is_current_reminder())
                      .order_by(Reminder.remind_date, Reminder.id).limit(3)).all()
     if rows:
         lines = "\n".join(f"{row.remind_date} · {row.title}" for row in rows)
@@ -100,18 +100,20 @@ def _reminders(db: Session, pet: Pet) -> tuple[str, CompanionLink]:
 
 
 def _guess_intent(question: str):
+    question = re.sub(r"[？?。！!]+$", "", question.strip())
+    # Route explicit record requests only. A symptom can mention the same topic.
     patterns = (
-        ("vaccine", ("疫苗", "接种", "驱虫")),
-        ("visit", ("上次就诊", "最近就诊", "上次看病", "病历", "医生诊断")),
-        ("reminders", ("提醒",)),
-        ("care", ("打卡", "护理任务", "照护", "复诊", "用药安排")),
-        ("outing", ("遛狗", "出门", "散步", "天气", "下雨")),
-        ("weight", ("体重", "最近称重", "多重", "几斤", "重了", "称过")),
+        ("vaccine", r"(?:下次|最近)(?:什么时候|哪天)(?:打疫苗|接种(?:疫苗)?|驱虫)|(?:查一下|看看|最近的)?(?:疫苗|接种|驱虫)记录"),
+        ("visit", r"(?:上次|最近(?:一次)?)(?:就诊|看病)(?:记录是什么|时医生怎么说|时间|情况)?|(?:查一下|看看|最近的)?病历|医生诊断是什么"),
+        ("reminders", r"(?:我)?(?:还有|有)?哪些(?:待看的|未读)?提醒|(?:查一下|看看|最近的|未读|我的)?提醒"),
+        ("care", r"(?:今天|最近)(?:还有|有|有什么|有哪些)?(?:要)?(?:打卡|护理任务|照护任务|复诊|用药安排)(?:吗)?|(?:查一下|看看)?(?:照护安排|护理任务|用药安排)"),
+        ("outing", r"(?:今天|现在)适合(?:遛狗|出门|散步)吗|哪里能看今天是否适合外出|今天(?:的天气怎么样|会下雨吗)"),
+        ("weight", r"(?:最近(?:一次)?|上次)(?:的)?(?:体重|称重)(?:是?多少|记录)?|(?:它|宠物)?(?:现在)?(?:多重|几斤)|(?:查一下|看看)?体重记录"),
     )
-    return next((intent for intent, names in patterns if any(name in question for name in names)), None)
+    return next((intent for intent, pattern in patterns if re.fullmatch(pattern, question)), None)
 
 
-def everyday_guide(question: str, species: str) -> str | None:
+def everyday_guide(question: str, species: str) -> Optional[str]:
     # Small, low-risk offline guide for common questions when a local model is unavailable.
     if any(word in question for word in ("喝水", "饮水", "水碗")):
         return "准备随时能喝到的清洁饮水，每天换水并清洗水碗。如果饮水量或排尿突然明显改变，记下变化并咨询兽医。"
@@ -126,9 +128,36 @@ def everyday_guide(question: str, species: str) -> str | None:
     return None
 
 
-def urgent_guide(question: str) -> str | None:
+def urgent_guide(question: str) -> Optional[str]:
+    if "猫" in question and re.search(r"尿不出来|尿不出尿|尿不出|(?:没尿|没有尿)(?:[。？！!?]|$)", question):
+        return "如果猫正在反复尝试排尿却尿不出来，请立刻联系动物急诊。告诉兽医最后一次看到正常排尿的时间。"
     if any(word in question for word in ("呼吸困难", "喘不过气", "窒息", "昏迷", "失去意识", "抽搐", "中毒", "误食药", "误食毒", "严重出血", "大量出血", "热射病", "中暑")):
         return "如果这种情况正在发生，请现在联系附近的动物急诊或接诊兽医，并按对方的指导尽快就医。可以告诉对方宠物种类、症状和开始时间。"
+    return None
+
+
+def dog_food_change_guide(question: str) -> Optional[str]:
+    # Match the standalone question only. Extra symptoms or context need their own assessment.
+    if re.fullmatch(
+        r"(?:我家|我的)?(?:小狗|狗狗|狗|它)?(?:之前|以前|原来)(?:特别|很)?"
+        r"(?:喜欢|爱)吃的(?:这款|这袋)?狗粮[，,\s]*(?:现在|最近)"
+        r"(?:不喜欢吃|不喜欢|不爱吃|不肯吃|不吃)了?[。！?？.!]?",
+        question.strip(),
+    ):
+        return ollama_ai.DOG_FOOD_CHANGE_GUIDE
+    return None
+
+
+def _food_follow_up(data: CompanionIn, pet: Pet) -> Optional[str]:
+    if not data.history or "狗粮" not in data.history[-1].question:
+        return None
+    confirmation = re.fullmatch(
+        r"(?:目前|现在)?(?:是|就)?只(?:是)?对(?:这个|这款|这一款|这袋)(?:狗粮|粮)"
+        r"(?:不好了|不爱吃了?|不喜欢了?|没兴趣了?)[。！.!]?",
+        data.question,
+    )
+    if confirmation:
+        return f"明白了，{pet.name}目前只对这款粮没兴趣。这个变化持续多久了？最近有刚开一袋新粮，或觉得这袋粮的气味和平时不一样吗？"
     return None
 
 
@@ -152,7 +181,13 @@ def respond(data: CompanionIn, pet: Pet, db: Session, today: date) -> CompanionO
     elif intent == "reminders":
         answer, link = _reminders(db, pet)
     else:
-        model = ollama_ai.health_qa(data.question, pet.species, timeout=18)
+        if follow_up := _food_follow_up(data, pet):
+            return CompanionOut(answer=follow_up, source="guide")
+        if not data.history and (guide := dog_food_change_guide(data.question)):
+            return CompanionOut(answer=guide, source="guide")
+        model = ollama_ai.health_qa(
+            data.question, pet.species, pet_name=pet.name, history=data.history, timeout=60,
+        )
         if model["ok"]:
             return CompanionOut(answer=model["answer"], source="model")
         guide = everyday_guide(data.question, pet.species)

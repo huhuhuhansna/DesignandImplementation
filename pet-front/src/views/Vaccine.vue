@@ -2,10 +2,10 @@
   <div class="space-y-4">
     <!-- 选择宠物 + 操作条 -->
     <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] p-4 shadow-sm">
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 max-w-full items-center gap-2">
         <i class="fa-solid fa-paw text-[var(--color-primary)]" />
-        <span class="text-sm text-[var(--color-text-secondary)]">当前宠物：</span>
-        <el-select v-model="petId" class="w-40" size="large" placeholder="选择宠物" @change="load">
+        <span class="shrink-0 text-sm text-[var(--color-text-secondary)]">当前宠物</span>
+        <el-select v-model="petId" style="width: 10rem; min-width: 0" size="large" aria-label="当前宠物" placeholder="选择宠物" @change="load">
           <el-option v-for="p in pets" :key="p.id" :label="p.name" :value="p.id" />
         </el-select>
       </div>
@@ -31,7 +31,7 @@
     </el-empty>
 
     <!-- 卡片列表 -->
-    <div v-else class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3">
+    <div v-else class="vaccine-cards grid gap-3">
       <div
         v-for="v in list"
         :key="v.id"
@@ -211,3 +211,9 @@ onMounted(async () => {
   }
 })
 </script>
+
+<style scoped>
+.vaccine-cards {
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 15rem), 1fr));
+}
+</style>

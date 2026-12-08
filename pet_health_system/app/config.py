@@ -3,7 +3,8 @@ import os
 from dotenv import load_dotenv
 
 # 从 .env 读配置，没读到就用默认值
-load_dotenv()
+# override=False：系统环境变量优先（Docker compose 注入的不会被项目里的 .env 覆盖）
+load_dotenv(override=False)
 
 DB_HOST = os.getenv("DB_HOST", "127.0.0.1")
 DB_PORT = os.getenv("DB_PORT", "3306")

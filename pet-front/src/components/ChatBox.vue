@@ -1,15 +1,7 @@
 <template>
   <div class="chat-box flex h-full flex-col">
-    <!-- 提示 -->
-    <div
-      class="mb-3 flex items-start gap-2 rounded-lg border border-[var(--color-warning)]/30 bg-[var(--color-warning)]/10 p-3 text-xs text-[var(--color-warning)]"
-    >
-      <i class="fa-solid fa-triangle-exclamation mt-0.5 shrink-0" />
-      <span>本内容仅作养护参考，不能替代兽医诊断，宠物有异常请及时就医。</span>
-    </div>
-
     <!-- 消息列表 -->
-    <div ref="listRef" class="flex-1 space-y-4 overflow-y-auto rounded-xl bg-[var(--color-bg-elevated)] p-4">
+    <div ref="listRef" class="relative min-h-0 flex-1 space-y-4 overflow-y-auto rounded-xl bg-[var(--color-bg-elevated)] p-4">
       <div
         v-for="(m, i) in messages"
         :key="i"
@@ -33,13 +25,14 @@
         <!-- 气泡 -->
         <div
           :class="[
-            'max-w-[75%] rounded-2xl px-4 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm',
+            'min-w-0 wrap-anywhere rounded-2xl px-3 py-2.5 text-sm leading-relaxed whitespace-pre-wrap shadow-sm',
             m.role === 'user'
-              ? 'rounded-tr-sm bg-[var(--color-primary)] text-white'
-              : 'rounded-tl-sm bg-[var(--color-bg-card)] text-[var(--color-text)] border border-[var(--color-border)]'
+              ? 'max-w-[85%] rounded-tr-sm bg-[var(--color-primary)] text-white'
+              : 'max-w-prose rounded-tl-sm bg-[var(--color-bg-card)] text-[var(--color-text)] border border-[var(--color-border)]'
           ]"
         >
-          {{ m.text }}
+          <AssistantReply v-if="m.role === 'ai'" :text="m.text" />
+          <template v-else>{{ m.text }}</template>
         </div>
       </div>
 
@@ -64,12 +57,12 @@
     </div>
 
     <!-- 输入区 -->
-    <div class="mt-3 flex gap-2" :class="inputClass">
+    <div class="chat-composer mt-3" :class="{ 'chat-composer-with-type': showPetType }">
       <el-select
         v-if="showPetType"
         v-model="petType"
-        class="w-20 shrink-0"
         size="large"
+        aria-label="宠物种类"
       >
         <el-option label="猫" value="猫" />
         <el-option label="狗" value="狗" />
@@ -78,13 +71,15 @@
       </el-select>
       <el-input
         v-model="question"
+        maxlength="500"
         size="large"
+        aria-label="养护问题"
         :placeholder="placeholder"
-        @keyup.enter="send"
+        @keyup.enter="send()"
         :disabled="loading"
       />
-      <el-button type="primary" size="large" :loading="loading" @click="send">
-        <i class="fa-solid fa-paper-plane mr-1" />发送
+      <el-button type="primary" size="large" :loading="loading" :disabled="!question.trim()" @click="send()">
+        发送
       </el-button>
     </div>
   </div>
@@ -92,6 +87,7 @@
 
 <script setup>
 import { nextTick, ref, watch } from 'vue'
+import AssistantReply from './AssistantReply.vue'
 
 const props = defineProps({
   // 初始消息
@@ -115,25 +111,20 @@ const messages = ref(
 )
 const listRef = ref(null)
 
-// 移动端输入区布局
-const inputClass = ref('')
-function updateInputClass() {
-  inputClass.value = window.innerWidth < 640 ? 'flex-wrap' : ''
-}
-updateInputClass()
-window.addEventListener('resize', updateInputClass)
-
-function scrollBottom() {
+function scrollToLatestMessage() {
   nextTick(() => {
-    if (listRef.value) {
-      listRef.value.scrollTop = listRef.value.scrollHeight
-    }
+    const list = listRef.value
+    const latest = list?.lastElementChild
+    if (!latest) return
+    list.scrollTop = latest.clientHeight > list.clientHeight
+      ? latest.offsetTop
+      : list.scrollHeight
   })
 }
-watch(messages, scrollBottom, { deep: true })
+watch([messages, () => props.loading], scrollToLatestMessage, { deep: true })
 
-function send() {
-  const q = question.value.trim()
+function send(input = question.value) {
+  const q = input.trim()
   if (!q || props.loading) return
   emit('send', { question: q, petType: petType.value })
   messages.value.push({ role: 'user', text: q })
@@ -145,5 +136,27 @@ function appendAi(text) {
   messages.value.push({ role: 'ai', text })
 }
 
-defineExpose({ messages, appendAi, petType, question })
+defineExpose({ messages, appendAi, petType, question, send })
 </script>
+
+<style scoped>
+.chat-box {
+  overflow-anchor: none;
+}
+
+.chat-composer {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) max-content;
+  align-items: center;
+  gap: 0.5rem;
+}
+
+.chat-composer-with-type {
+  grid-template-columns: 4.25rem minmax(0, 1fr) max-content;
+}
+
+.chat-composer > * {
+  min-width: 0;
+  margin: 0;
+}
+</style>

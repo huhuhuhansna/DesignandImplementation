@@ -28,8 +28,9 @@ if not exist "%SQL%" (
 )
 
 if exist "%MYSQL_DATA%" (
-  echo 数据目录已存在，跳过初始化。要重来就把 mysql\data 删掉再运行。
-  goto startdb
+  echo 数据目录已存在。请使用 02-启动系统.bat 启动已有数据库。
+  pause
+  exit /b 1
 )
 
 echo 正在初始化数据目录，几十秒...
@@ -40,7 +41,6 @@ if errorlevel 1 (
   exit /b 1
 )
 
-:startdb
 echo 启动 MySQL...
 start "pet-mysql" /min "%MYSQL_BIN%\mysqld.exe" --no-defaults --basedir="%~dp0mysql" --datadir="%MYSQL_DATA%" --port=3306 --console
 
@@ -71,7 +71,11 @@ rem 演示数据，答辩时统计看板不会是空的
 if exist "%DEMO%" (
   echo 导入演示数据...
   "%MYSQL_BIN%\mysql.exe" --no-defaults -u root -p%ROOT_PWD% --default-character-set=utf8mb4 pet_health_system < "%DEMO%"
-  if errorlevel 1 echo [提示] 演示数据导入失败，不影响系统使用，账号和空表还在
+  if errorlevel 1 (
+    echo [错误] 演示数据导入失败，请检查上面的 MySQL 输出。
+    pause
+    exit /b 1
+  )
 )
 
 echo.

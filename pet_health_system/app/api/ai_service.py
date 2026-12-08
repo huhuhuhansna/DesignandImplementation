@@ -50,7 +50,9 @@ def ask(data: AskIn, user: User = Depends(get_current_user)):
     species = data.pet_type or "猫"
     if urgent := companion.urgent_guide(data.question):
         return {"ok": True, "answer": urgent}
-    result = ollama_ai.health_qa(data.question, species)
+    if not data.history and (guide := companion.dog_food_change_guide(data.question)):
+        return {"ok": True, "answer": guide}
+    result = ollama_ai.health_qa(data.question, species, history=data.history)
     if not result["ok"] and (guide := companion.everyday_guide(data.question, species)):
         return {"ok": True, "answer": guide}
     return result

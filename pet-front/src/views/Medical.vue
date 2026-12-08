@@ -2,14 +2,14 @@
   <div class="space-y-4">
     <!-- 选择宠物 + 操作条 -->
     <div class="flex flex-wrap items-center gap-3 rounded-2xl border border-[var(--color-border)] bg-[var(--color-bg-card)] p-4 shadow-sm">
-      <div class="flex items-center gap-2">
+      <div class="flex min-w-0 max-w-full items-center gap-2">
         <i class="fa-solid fa-paw text-[var(--color-primary)]" />
-        <span class="text-sm text-[var(--color-text-secondary)]">当前宠物：</span>
-        <el-select v-model="petId" class="w-40" size="large" placeholder="选择宠物" @change="load">
+        <span class="shrink-0 text-sm text-[var(--color-text-secondary)]">当前宠物</span>
+        <el-select v-model="petId" style="width: 10rem; min-width: 0" size="large" aria-label="当前宠物" placeholder="选择宠物" @change="load">
           <el-option v-for="p in pets" :key="p.id" :label="p.name" :value="p.id" />
         </el-select>
       </div>
-      <el-button v-if="!store.isOwner" type="primary" size="large" :disabled="!petId" @click="openAdd">
+      <el-button v-if="store.isDoctor" type="primary" size="large" :disabled="!petId" @click="openAdd">
         <i class="fa-solid fa-plus mr-1" />录入病历
       </el-button>
       <span class="ml-auto text-xs text-[var(--color-text-muted)]">共 {{ list.length }} 条病历</span>

@@ -88,28 +88,27 @@ const routes = [
         }
       },
 
-      // ===== 宠物健康助手（替换原 AI 咨询）=====
+      // ===== 主人端宠物 AI 健康助手=====
       {
         path: 'assistant',
         component: () => import('../views/PetAssistant.vue'),
         meta: {
-          title: '宠物健康助手',
+          title: '宠物 AI 健康助手',
           menu: true,
           icon: 'fa-solid fa-brain',
           roles: ['owner'],
         }
       },
 
-      // ===== AI 咨询（admin 不可见）=====
+      // ===== 医生端病历摘要 =====
       {
         path: 'ai',
-        component: () => import('../views/AiChat.vue'),
+        component: () => import('../views/Medical.vue'),
         meta: {
-          title: 'AI 健康咨询',
+          title: 'AI 病历摘要助手',
           menu: true,
           icon: 'fa-solid fa-comments',
-          roles: ['owner', 'doctor'],
-          rolesMap: { owner: 'AI 养护问答', doctor: 'AI 病历摘要助手' }
+          roles: ['doctor'],
         }
       },
 
@@ -181,6 +180,10 @@ router.beforeEach((to, from, next) => {
       user = JSON.parse(localStorage.getItem('user') || 'null')
     } catch {
       user = null
+    }
+    if (to.path === '/ai' && user?.role === 'owner') {
+      next('/assistant')
+      return
     }
     if (!user || !to.meta.roles.includes(user.role)) {
       next('/dashboard')

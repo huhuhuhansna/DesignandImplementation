@@ -1,6 +1,7 @@
 from datetime import date
 
 from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy import or_
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -9,15 +10,12 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.rbac.permission import check_pet, visible_pet_filter
 from app.schemas.reminder import ReminderIn, ReminderOut
+from app.services.vaccine_schedule import is_current_reminder
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/reminder", tags=["提醒"])
 
 VALID_TYPES = ("vaccine", "checkup", "deworm", "other")
-
-
-def _pet_names(db: Session) -> dict:
-    return {p.id: p.name for p in db.query(Pet).all()}
 
 
 @router.get("", response_model=list[ReminderOut])
@@ -26,17 +24,20 @@ def my_reminders(
     db: Session = Depends(get_db),
     user: User = Depends(get_current_user),
 ):
-    q = db.query(Reminder)
+    q = (
+        db.query(Reminder, Pet.name)
+        .outerjoin(Pet, Pet.id == Reminder.pet_id)
+        .filter(or_(Reminder.status == 1, is_current_reminder()))
+    )
     if user.role != "admin":
         q = q.filter(Reminder.user_id == user.id)
     if status in (0, 1):
         q = q.filter(Reminder.status == status)
     rows = q.order_by(Reminder.remind_date.desc(), Reminder.id.desc()).all()
-    names = _pet_names(db)
     result = []
-    for r in rows:
+    for r, pet_name in rows:
         d = ReminderOut.model_validate(r).model_dump()
-        d["pet_name"] = names.get(r.pet_id)
+        d["pet_name"] = pet_name
         result.append(d)
     return result
 
@@ -44,7 +45,7 @@ def my_reminders(
 # 首页角标用：今天及以前还没读的条数
 @router.get("/today")
 def today_count(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    due = db.query(Reminder).filter(Reminder.status == 0, Reminder.remind_date <= date.today())
+    due = db.query(Reminder).filter(Reminder.status == 0, Reminder.remind_date <= date.today(), is_current_reminder())
     if user.role != "admin":
         due = due.filter(Reminder.user_id == user.id)
     return {"count": due.count()}
@@ -94,10 +95,10 @@ def mark_read(rid: int, db: Session = Depends(get_db), user: User = Depends(get_
 
 @router.put("/read-all")
 def read_all(db: Session = Depends(get_db), user: User = Depends(get_current_user)):
-    unread = db.query(Reminder).filter(Reminder.status == 0)
+    unread = db.query(Reminder).filter(Reminder.status == 0, is_current_reminder())
     if user.role != "admin":
         unread = unread.filter(Reminder.user_id == user.id)
-    unread.update({"status": 1})
+    unread.update({"status": 1}, synchronize_session=False)
     db.commit()
     return {"msg": "全部已读"}
 

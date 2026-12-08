@@ -4,7 +4,7 @@ from collections import defaultdict
 from datetime import date
 
 from fastapi import APIRouter, Depends, File, HTTPException, UploadFile
-from sqlalchemy import func, or_
+from sqlalchemy import case, func, or_
 from sqlalchemy.orm import Session
 
 from app.config import MAX_PHOTO_BYTES, MAX_PHOTO_MB
@@ -15,6 +15,7 @@ from app.models.user import User
 from app.models.vaccine_record import VaccineRecord
 from app.rbac.permission import check_pet, visible_pet_filter
 from app.schemas.pet import PetIn, PetOut
+from app.services.vaccine_schedule import has_newer_vaccination
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/pet", tags=["宠物档案"])
@@ -32,6 +33,32 @@ IMAGE_SIGNATURES = (
 
 def _doctor_names(db: Session) -> dict:
     return {u.id: (u.real_name or u.username) for u in db.query(User).all()}
+
+
+def _vaccine_info(db: Session, pet_ids: list[int]) -> dict:
+    if not pet_ids:
+        return {}
+    rows = (
+        db.query(VaccineRecord.pet_id, func.count(VaccineRecord.id))
+        .filter(VaccineRecord.pet_id.in_(pet_ids))
+        .group_by(VaccineRecord.pet_id)
+    )
+    summary = {pet_id: {"count": count, "next_date": None} for pet_id, count in rows}
+    today = date.today()
+    due_date = VaccineRecord.next_date
+    schedule = (
+        db.query(
+            VaccineRecord.pet_id,
+            func.min(case((due_date >= today, due_date))),
+            func.max(case((due_date < today, due_date))),
+        )
+        .filter(VaccineRecord.pet_id.in_(pet_ids), ~has_newer_vaccination())
+        .group_by(VaccineRecord.pet_id)
+    )
+    for pet_id, upcoming, overdue in schedule:
+        if next_date := upcoming or overdue:
+            summary[pet_id]["next_date"] = next_date.isoformat()
+    return summary
 
 
 def _to_out(pet: Pet, names: dict, vac_info: dict = None, *, weight_tracked: bool = False) -> dict:
@@ -56,7 +83,7 @@ def pet_list(db: Session = Depends(get_db), user: User = Depends(get_current_use
 
     # 批量查询疫苗记录，避免 N+1
     pet_ids = [p.id for p in pets]
-    vac_info = {}
+    vac_info = _vaccine_info(db, pet_ids)
     tracked_pet_ids = set()
     if pet_ids:
         tracked_pet_ids = {
@@ -65,21 +92,6 @@ def pet_list(db: Session = Depends(get_db), user: User = Depends(get_current_use
             .filter(WeightRecord.pet_id.in_(pet_ids))
             .distinct()
         }
-        vac_rows = (
-            db.query(
-                VaccineRecord.pet_id,
-                func.count(VaccineRecord.id),
-                func.min(VaccineRecord.next_date),
-            )
-            .filter(VaccineRecord.pet_id.in_(pet_ids))
-            .group_by(VaccineRecord.pet_id)
-            .all()
-        )
-        for pet_id, count, next_date in vac_rows:
-            vac_info[pet_id] = {
-                "count": count,
-                "next_date": next_date.isoformat() if next_date else None,
-            }
 
     return [_to_out(p, names, vac_info, weight_tracked=p.id in tracked_pet_ids) for p in pets]
 
@@ -89,23 +101,7 @@ def pet_detail(pet_id: int, db: Session = Depends(get_db), user: User = Depends(
     pet = db.query(Pet).filter(Pet.id == pet_id).first()
     pet = check_pet(user, pet)
 
-    # 查出该宠物的疫苗汇总
-    vac_info = {}
-    vac_row = (
-        db.query(
-            func.count(VaccineRecord.id),
-            func.min(VaccineRecord.next_date),
-        )
-        .filter(VaccineRecord.pet_id == pet_id)
-        .first()
-    )
-    if vac_row:
-        count, next_date = vac_row
-        vac_info[pet_id] = {
-            "count": count,
-            "next_date": next_date.isoformat() if next_date else None,
-        }
-
+    vac_info = _vaccine_info(db, [pet_id])
     weight_tracked = db.query(WeightRecord.id).filter(WeightRecord.pet_id == pet_id).first() is not None
     return _to_out(pet, _doctor_names(db), vac_info, weight_tracked=weight_tracked)
 

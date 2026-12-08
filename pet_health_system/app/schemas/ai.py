@@ -3,9 +3,15 @@ from typing import Literal, Optional
 from pydantic import BaseModel, Field, field_validator
 
 
+class ChatTurn(BaseModel):
+    question: str = Field(min_length=1, max_length=500)
+    answer: str = Field(min_length=1, max_length=1500)
+
+
 class AskIn(BaseModel):
     question: str
     pet_type: Optional[str] = "猫"
+    history: list[ChatTurn] = Field(default_factory=list, max_length=2)
 
 
 CompanionIntent = Literal["weight", "care", "vaccine", "visit", "reminders", "outing"]
@@ -15,6 +21,7 @@ class CompanionIn(BaseModel):
     pet_id: int = Field(gt=0)
     question: str = Field(min_length=1, max_length=500)
     intent: Optional[CompanionIntent] = None
+    history: list[ChatTurn] = Field(default_factory=list, max_length=2)
 
     @field_validator("question", mode="before")
     @classmethod

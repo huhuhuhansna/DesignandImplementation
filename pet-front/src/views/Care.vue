@@ -251,7 +251,7 @@
 <script setup>
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '../utils/charts'
 import { ElMessage } from 'element-plus'
 import { API_BASE, addWeightRecord, checkInCareTask, createCareTask, getCareOverview, getCarePets, reviewCareTask } from '../api'
 import { useUiStore, useUserStore } from '../store/user'
@@ -314,6 +314,7 @@ function renderChart() {
   const palette = getComputedStyle(chartEl.value)
   const color = name => palette.getPropertyValue(name).trim()
   chart.setOption({
+    animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches,
     animationDuration: 300,
     textStyle: { color: color('--color-text-secondary') },
     tooltip: { trigger: 'axis' },
@@ -375,7 +376,7 @@ const taskEmptyText = computed(() => {
   if (store.isOwner) return taskFilter.value === 'active' ? '暂时没有用药或复诊安排' : '照护结束后会留在这里'
   return taskFilter.value === 'active' ? '暂无待处理任务' : '暂无归档任务'
 })
-const canCreateTask = computed(() => store.isDoctor || store.isAdmin)
+const canCreateTask = computed(() => store.isDoctor)
 
 function showTodayCare() {
   taskFilter.value = 'active'
@@ -572,6 +573,7 @@ onBeforeUnmount(() => {
 <style scoped>
 .care-page {
   display: grid;
+  container-type: inline-size;
   gap: 20px;
   width: 100%;
   max-width: 1380px;
@@ -963,15 +965,13 @@ onBeforeUnmount(() => {
   border-radius: 999px;
   background: var(--diary-peach);
 }
-@media (max-width: 1100px) {
+@container (max-width: 800px) {
   .care-grid { grid-template-columns: 1fr; }
-}
-@media (max-width: 830px) {
   .owner-diary .care-grid { grid-template-columns: 1fr; }
-  .owner-diary .care-header { flex-wrap: wrap; }
+  .owner-diary .care-header { flex-wrap: wrap; padding: 20px; }
   .owner-diary .cover-actions { justify-content: flex-start; }
 }
-@media (max-width: 520px) {
+@container (max-width: 520px) {
   .care-header { flex-wrap: wrap; padding: 15px; }
   .pet-picker { width: 100%; }
   .cover-actions { justify-content: flex-start; width: 100%; }

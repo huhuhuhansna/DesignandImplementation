@@ -1,3 +1,5 @@
+from typing import Optional, Union
+
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlalchemy import and_
 from sqlalchemy.orm import Session
@@ -12,12 +14,13 @@ from app.models.reminder import Reminder
 from app.models.user import User
 from app.rbac.permission import can_access_medical, check_pet
 from app.schemas.consultation import OperationLogOut, OperationLogPage, PetTimelineItemOut
+from app.services.vaccine_schedule import is_current_reminder
 from app.utils.security import get_current_user
 
 router = APIRouter(prefix="/api/logs", tags=["日志与时间轴"])
 
 
-@router.get("/operations", response_model=list[OperationLogOut] | OperationLogPage)
+@router.get("/operations", response_model=Union[list[OperationLogOut], OperationLogPage])
 def get_operation_logs(
     pet_id: int = Query(None, description="宠物ID，不指定则查看全部"),
     action: str = Query(None, description="操作类型"),
@@ -127,7 +130,8 @@ def get_pet_reminders(
                 Reminder.pet_id == pet_id,
                 Reminder.user_id == user.id,
                 Reminder.status == 0,  # 未读
-            )
+            ),
+            is_current_reminder(),
         )
         .order_by(Reminder.remind_date.asc())
         .limit(5)

@@ -2,14 +2,12 @@
   <div class="companion" :class="{ 'companion-open': open }" :style="{ '--keyboard-inset': `${keyboardInset}px` }">
     <div class="companion-perch">
       <div class="companion-portrait" aria-hidden="true">
-        <Pet3DAvatar
+        <CompanionAvatar
           v-if="pet"
           :key="pet.id"
-          ref="avatar"
-          :pet-id="pet.id"
+          type="companion"
+          :species="pet.species"
           :pet-name="pet.name"
-          :pet-species="pet.species"
-          :pet-photo="pet.photo || ''"
           compact
         />
         <span v-else class="portrait-placeholder"><i class="fa-solid fa-paw" /></span>
@@ -75,7 +73,7 @@
                 <button type="button" class="companion-answer-link" :disabled="waiting" @click="answerTurn(turn, pet.id)">重试</button>
               </p>
               <template v-else>
-                <p>{{ turn.answer }}</p>
+                <AssistantReply :text="turn.answer" />
                 <small v-if="sourceLabels[turn.source]" class="companion-source">{{ sourceLabels[turn.source] }}</small>
                 <div v-if="turn.links.length" class="companion-links">
                   <router-link
@@ -128,15 +126,15 @@ import { computed, defineAsyncComponent, h, nextTick, onMounted, onUnmounted, re
 import { useRoute } from 'vue-router'
 import { getPets } from '../api'
 import request from '../api/request'
+import AssistantReply from './AssistantReply.vue'
 
 const props = defineProps({ ownerId: { type: Number, required: true } })
-const PlaceholderAvatar = { render: () => h('span', { class: 'portrait-placeholder' }, h('i', { class: 'fa-solid fa-paw' })) }
-const Pet3DAvatar = defineAsyncComponent({
-  loader: () => import('./Pet3DAvatar.vue'),
-  loadingComponent: PlaceholderAvatar,
-  errorComponent: PlaceholderAvatar,
+const CompanionAvatar = defineAsyncComponent({
+  loader: () => import('./CompanionAvatar.vue'),
   delay: 0
 })
+
+// 小助手形象：cat / dog / other（默认 other）
 const route = useRoute()
 const petStorageKey = `pet-companion:${props.ownerId}`
 const open = ref(false)
@@ -147,7 +145,6 @@ const selectedPetId = ref(loadRememberedPet())
 const pet = computed(() => pets.value.find(item => item.id === selectedPetId.value))
 const title = ref(null)
 const launcher = ref(null)
-const avatar = ref(null)
 const transcript = ref(null)
 const draft = ref('')
 const keyboardInset = ref(0)
@@ -205,7 +202,6 @@ async function showCompanion() {
   if (open.value) return
   open.value = true
   if (!pets.value.length || petsFailed.value) refreshPets()
-  avatar.value?.playAnimation?.('greet')
   await nextTick()
   title.value?.focus({ preventScroll: true })
   scrollToNewest()
@@ -232,18 +228,22 @@ function updateKeyboardInset() {
 }
 
 async function answerTurn(turn, petId) {
+  const history = (conversations.get(petId) || [])
+    .filter(item => item.id < turn.id && item.state === 'answered' && (item.source === 'model' || item.source === 'guide'))
+    .slice(-2)
+    .map(({ question, answer }) => ({ question, answer: answer.slice(0, 1500) }))
   turn.state = 'pending'
   try {
     const response = await request.post('/api/ai/companion', {
       pet_id: petId,
       question: turn.question,
+      history,
       ...(turn.intent && { intent: turn.intent })
-    }, { timeout: 30000 })
+    }, { timeout: 75000 })
     turn.answer = response.answer
     turn.source = response.source
     turn.links = (response.links || []).filter(link => allowedPaths.has(link.path))
     turn.state = 'answered'
-    if (selectedPetId.value === petId) avatar.value?.playAnimation?.('tilt')
   } catch {
     turn.state = 'failed'
   }
@@ -278,8 +278,7 @@ watch(selectedPetId, () => {
 
 watch(() => route.fullPath, () => {
   selectPetFromPage()
-  if (route.path === '/assistant') showCompanion()
-  else closeCompanion(false)
+  closeCompanion(false)
   if (route.path.startsWith('/pets')) refreshPets()
 })
 
@@ -288,7 +287,6 @@ onMounted(() => {
   window.visualViewport?.addEventListener('resize', updateKeyboardInset)
   window.visualViewport?.addEventListener('scroll', updateKeyboardInset)
   refreshPets()
-  if (route.path === '/assistant') showCompanion()
 })
 onUnmounted(() => {
   window.removeEventListener('pet-companion:open', showCompanion)

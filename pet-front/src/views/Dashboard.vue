@@ -218,7 +218,7 @@
 <script setup>
 import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute } from 'vue-router'
-import * as echarts from 'echarts'
+import * as echarts from '../utils/charts'
 import { API_BASE, getOverview, getPets, getPetSpecies, getReminders, getTrend, getVaccineType } from '../api'
 import { useUserStore } from '../store/user'
 import { todayStr } from '../utils/date'
@@ -246,7 +246,7 @@ const speciesRef = ref(null)
 function mkChart(el, opt) {
   if (!el) return null
   const c = echarts.init(el, document.body.classList.contains('dark') ? 'dark' : undefined)
-  c.setOption(opt)
+  c.setOption({ ...opt, animation: !window.matchMedia('(prefers-reduced-motion: reduce)').matches })
   charts.push(c)
   return c
 }
@@ -343,7 +343,7 @@ function drawVacChart() {
     tooltip: { trigger: 'item' },
     legend: { bottom: 0 },
     series: [{
-      type: 'pie', radius: ['45%', '70%'],
+      type: 'pie', center: ['50%', '41%'], radius: ['39%', '63%'],
       itemStyle: { borderRadius: 6, borderColor: '#fff', borderWidth: 2 },
       label: { show: false },
       emphasis: { label: { show: true, fontWeight: 'bold' } },
@@ -427,7 +427,8 @@ onBeforeUnmount(() => {
   --home-link: #3c6554;
   --home-muted: #52675c;
   display: grid;
-  gap: 26px;
+  gap: 16px;
+  container-type: inline-size;
   max-width: 1136px;
   margin-inline: auto;
 }
@@ -710,17 +711,16 @@ onBeforeUnmount(() => {
   outline-offset: 4px;
 }
 
-@media (max-width: 740px) {
-  .owner-home { gap: 16px; }
+@container (max-width: 670px) {
   .home-welcome { min-height: 198px; grid-template-columns: minmax(0, 1fr) minmax(95px, .46fr); border-radius: 23px; padding: 19px; }
-  .home-welcome-copy h1 { font-size: clamp(1.55rem, 5.8vw, 2.6rem); }
+  .home-welcome-copy h1 { font-size: clamp(1.55rem, 6.5cqw, 2rem); }
   .home-welcome-copy p { font-size: .84rem; }
   .home-primary-link { margin-top: 16px; }
   .keepsake-behind { display: none; }
   .home-sections { grid-template-columns: 1fr; gap: 16px; }
 }
 
-@media (max-width: 340px) {
+@container (max-width: 310px) {
   .home-welcome { grid-template-columns: 1fr; }
   .home-keepsake { display: none; }
   .companion-diary i { display: none; }
